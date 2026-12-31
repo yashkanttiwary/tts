@@ -128,14 +128,82 @@ const fileToBase64 = (file: File): Promise<string> => {
   });
 };
 
+export interface KeyErrorInfo {
+  status?: number;
+  message?: string;
+  retryAfterMs?: number;
+  isDailyQuota?: boolean;
+  isInvalidKey?: boolean;
+}
+
+export interface KeyPoolController {
+  getKey: (peek?: boolean, modelId?: string) => string;
+  getPoolSize: () => number;
+  getKeyLabel?: (key: string) => string;
+  reportError?: (key: string, info: KeyErrorInfo, modelId?: string) => void;
+  reportSuccess?: (key: string, modelId?: string) => void;
+}
+
+export type KeyProvider = string | ((peek?: boolean) => string) | KeyPoolController;
+
+const isKeyPoolController = (val: KeyProvider): val is KeyPoolController => {
+  return typeof val === "object" && val !== null && typeof val.getKey === "function";
+};
+
 const resolveKey = (
-  keyOrProvider: string | ((peek?: boolean) => string),
-  peek: boolean = false
+  keyOrProvider: KeyProvider,
+  peek: boolean = false,
+  modelId?: string
 ): string => {
+  if (isKeyPoolController(keyOrProvider)) {
+    return keyOrProvider.getKey(peek, modelId);
+  }
   if (typeof keyOrProvider === "function") {
     return keyOrProvider(peek);
   }
   return keyOrProvider || "";
+};
+
+export const parseRetryAfterMs = (message?: string): number | undefined => {
+  if (!message) return undefined;
+  const match =
+    message.match(/retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*s/i) ||
+    message.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+  if (match && match[1]) {
+    const secs = parseFloat(match[1]);
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.ceil(secs * 1000);
+    }
+  }
+  return undefined;
+};
+
+export const isDailyQuotaError = (message?: string): boolean => {
+  if (!message) return false;
+  return (
+    /per\s*day/i.test(message) ||
+    /perday/i.test(message) ||
+    /\bdaily\b/i.test(message) ||
+    /\brpd\b/i.test(message) ||
+    /generate_requests_per_day/i.test(message) ||
+    /free_tier_requests.*limit:\s*(?:0|10|15|20)\b/i.test(message) ||
+    /limit:\s*0\b/i.test(message) ||
+    /exceeded your current quota.*billing/i.test(message)
+  );
+};
+
+export const isInvalidKeyError = (status?: number, message?: string): boolean => {
+  if (status === 401 || status === 403) return true;
+  if (!message) return false;
+  return (
+    /API_KEY_INVALID/i.test(message) ||
+    /API key not valid/i.test(message) ||
+    /API key expired/i.test(message) ||
+    /UNAUTHENTICATED/i.test(message) ||
+    /PERMISSION_DENIED/i.test(message) ||
+    /\b401\b/.test(message) ||
+    /\b403\b/.test(message)
+  );
 };
 
 const isModelUnsupportedError = (error: any): boolean => {
@@ -332,14 +400,16 @@ const getBcp47Language = (language: string): string => {
 
 export const generateSpeechFromText = async (
   config: GenerationConfig,
-  apiKeyOrProvider: string | ((peek?: boolean) => string),
+  apiKeyOrProvider: KeyProvider,
   onStatusUpdate?: (msg: string) => void,
   signal?: AbortSignal,
   onModelUsed?: (modelId: string) => void
 ): Promise<string> => {
   throwIfAborted(signal);
 
-  let currentKey = resolveKey(apiKeyOrProvider, false);
+  const pool = isKeyPoolController(apiKeyOrProvider) ? apiKeyOrProvider : null;
+  const poolSize = pool ? Math.max(1, pool.getPoolSize()) : 1;
+  const getLabel = (k: string) => (pool?.getKeyLabel ? pool.getKeyLabel(k) : "Key");
 
   const rawPrimary = (config.model || DEFAULT_TTS_MODEL).trim();
   const primaryModel =
@@ -365,18 +435,29 @@ export const generateSpeechFromText = async (
 
   let lastError: any;
   const MAX_RETRIES = 5;
-  const MAX_RATE_LIMIT_RETRIES = 6;
-  let attempt = 0;
-  let consecutiveRateLimitHits = 0;
+  const MAX_FULL_POOL_WAITS = 3;
+  let transientAttempts = 0;
+  let fullPoolWaits = 0;
   let modelIndex = 0;
+  let currentKey = "";
+  const triedHardFailByModel = new Map<string, Set<string>>();
+  const invalidKeys = new Set<string>();
+  const getHardFailSet = (modelId: string) => {
+    let set = triedHardFailByModel.get(modelId);
+    if (!set) {
+      set = new Set<string>();
+      triedHardFailByModel.set(modelId, set);
+    }
+    return set;
+  };
+  let poolSwitchesThisModel = 0;
 
   while (true) {
     throwIfAborted(signal);
     const activeModel = fallbackChain[modelIndex] || primaryModel;
 
     try {
-      currentKey = resolveKey(apiKeyOrProvider, false);
-      attempt++;
+      currentKey = resolveKey(apiKeyOrProvider, false, activeModel);
 
       const result = await postApiJson<{ audioBase64: string; modelUsed: string }>(
         "/api/gemini/tts",
@@ -391,7 +472,7 @@ export const generateSpeechFromText = async (
         signal
       );
 
-      consecutiveRateLimitHits = 0;
+      pool?.reportSuccess?.(currentKey, activeModel);
       onModelUsed?.(result.modelUsed || activeModel);
       return result.audioBase64;
     } catch (error: any) {
@@ -400,45 +481,133 @@ export const generateSpeechFromText = async (
       }
 
       lastError = error;
+      const errMsg = String(error?.message || "");
+      const errStatus = error?.status;
 
       if (isModelUnsupportedError(error) && modelIndex < fallbackChain.length - 1) {
         const nextModel = fallbackChain[modelIndex + 1];
         modelIndex++;
+        poolSwitchesThisModel = 0;
+        fullPoolWaits = 0;
         onStatusUpdate?.(`${activeModel} unavailable — switching to ${nextModel}...`);
         continue;
       }
 
+      const invalidKey = isInvalidKeyError(errStatus, errMsg);
+      if (invalidKey) {
+        invalidKeys.add(currentKey);
+        pool?.reportError?.(currentKey, {
+          status: errStatus,
+          message: errMsg,
+          isInvalidKey: true,
+        }, activeModel);
+
+        if (pool && poolSize > 1 && invalidKeys.size < poolSize) {
+          const nextKey = resolveKey(apiKeyOrProvider, true, activeModel);
+          if (nextKey && nextKey !== currentKey && !invalidKeys.has(nextKey)) {
+            onStatusUpdate?.(
+              `${getLabel(currentKey)} rejected (${errStatus || "auth"}) — switching to ${getLabel(nextKey)}...`
+            );
+            await abortableDelay(150, signal);
+            continue;
+          }
+        }
+        break;
+      }
+
       const isRateLimit =
-        error?.status === 429 ||
-        error?.status === 503 ||
-        (typeof error?.message === "string" &&
-          (error.message.includes("429") || error.message.includes("RESOURCE_EXHAUSTED")));
+        errStatus === 429 ||
+        errStatus === 503 ||
+        errMsg.includes("429") ||
+        errMsg.includes("RESOURCE_EXHAUSTED");
 
       if (isRateLimit) {
-        consecutiveRateLimitHits++;
+        const retryAfterMs = parseRetryAfterMs(errMsg);
+        const dailyQuota = isDailyQuotaError(errMsg);
+        const hardFailSet = getHardFailSet(activeModel);
 
-        if (consecutiveRateLimitHits > MAX_RATE_LIMIT_RETRIES) {
+        if (dailyQuota && currentKey) {
+          hardFailSet.add(currentKey);
+        }
+
+        pool?.reportError?.(
+          currentKey,
+          {
+            status: errStatus,
+            message: errMsg,
+            retryAfterMs,
+            isDailyQuota: dailyQuota,
+          },
+          activeModel
+        );
+
+        // Immediately check if another key in the pool is available right now
+        const maxSwitches = Math.max(poolSize * 2, 6);
+        if (pool && poolSize > 1 && poolSwitchesThisModel < maxSwitches) {
+          const nextKey = resolveKey(apiKeyOrProvider, true, activeModel);
+          if (nextKey && nextKey !== currentKey && !hardFailSet.has(nextKey) && !invalidKeys.has(nextKey)) {
+            poolSwitchesThisModel++;
+            const reasonText = dailyQuota ? "quota reached" : errStatus === 503 ? "busy" : "rate limit hit";
+            onStatusUpdate?.(
+              `${getLabel(currentKey)} ${reasonText} — switching to ${getLabel(nextKey)}...`
+            );
+            await abortableDelay(150, signal);
+            continue;
+          }
+        }
+
+        // Check if every key in the pool has hit a daily/hard quota on this model
+        const hardBlockedCount = new Set([...hardFailSet, ...invalidKeys]).size;
+        if (hardBlockedCount >= poolSize) {
+          if (modelIndex < fallbackChain.length - 1) {
+            const nextModel = fallbackChain[modelIndex + 1];
+            modelIndex++;
+            poolSwitchesThisModel = 0;
+            fullPoolWaits = 0;
+            onStatusUpdate?.(
+              `All ${poolSize} keys exhausted on ${activeModel} — switching to ${nextModel}...`
+            );
+            await abortableDelay(200, signal);
+            continue;
+          }
+
+          if (invalidKeys.size >= poolSize) {
+            throw new Error(
+              `All ${poolSize} API keys were rejected by Google (401/403). Check your keys in Connect API.`
+            );
+          }
+
+          const keyPhrase = poolSize > 1 ? `All ${poolSize} API keys` : "Your API key";
           throw new Error(
-            "Rate limit or daily quota reached across your API keys. Wait a few minutes, add another key in Connect API, or lower RPM in Settings."
+            `${keyPhrase} reached the daily quota on ${activeModel}. Keys created in the same Google Cloud project share one quota — add a key from a different project, switch TTS models, or wait for reset.`
           );
         }
 
-        const waitTimeMatch = error?.message?.match(/retry in (\d+(\.\d+)?)s/);
-        let baseWaitTime = 10000;
-        if (waitTimeMatch && waitTimeMatch[1]) {
-          baseWaitTime = parseFloat(waitTimeMatch[1]) * 1000;
+        // All keys are temporarily rate-limited (RPM); wait briefly then retry
+        fullPoolWaits++;
+        if (fullPoolWaits > MAX_FULL_POOL_WAITS) {
+          if (modelIndex < fallbackChain.length - 1) {
+            const nextModel = fallbackChain[modelIndex + 1];
+            modelIndex++;
+            poolSwitchesThisModel = 0;
+            fullPoolWaits = 0;
+            onStatusUpdate?.(
+              `${activeModel} rate-limited across pool — switching to ${nextModel}...`
+            );
+            continue;
+          }
+          const keyPhrase = poolSize > 1 ? `all ${poolSize} API keys` : "your API key";
+          throw new Error(
+            `Rate limit reached across ${keyPhrase}. Wait a minute, lower RPM in Settings, or add keys from another Google Cloud project.`
+          );
         }
 
-        const safetyPadding = 4000;
-        const percentagePadding = baseWaitTime * 0.1;
-        const jitter = Math.random() * 1500;
-
-        let totalWaitTime = Math.min(
-          120000,
-          Math.ceil(baseWaitTime + safetyPadding + percentagePadding + jitter)
-        );
-        if (consecutiveRateLimitHits > 1) {
-          totalWaitTime = Math.min(120000, totalWaitTime * 2);
+        const baseWaitTime = retryAfterMs ?? 12000;
+        const safetyPadding = 2500;
+        const jitter = Math.random() * 1000;
+        let totalWaitTime = Math.min(120000, Math.ceil(baseWaitTime + safetyPadding + jitter));
+        if (fullPoolWaits > 1) {
+          totalWaitTime = Math.min(120000, totalWaitTime * 1.5);
         }
 
         const totalSeconds = Math.ceil(totalWaitTime / 1000);
@@ -447,22 +616,23 @@ export const generateSpeechFromText = async (
         for (let i = totalSeconds; i > 0; i--) {
           throwIfAborted(signal);
 
-          if (typeof apiKeyOrProvider === "function") {
-            const freshKey = resolveKey(apiKeyOrProvider, true);
-            if (freshKey && freshKey !== currentKey) {
-              onStatusUpdate?.("Skipping wait... switching to fresh API Key!");
-              await abortableDelay(400, signal);
-              switchedKey = true;
-              break;
-            }
+          const freshKey = resolveKey(apiKeyOrProvider, true, activeModel);
+          if (
+            freshKey &&
+            freshKey !== currentKey &&
+            !hardFailSet.has(freshKey) &&
+            !invalidKeys.has(freshKey)
+          ) {
+            onStatusUpdate?.(`Skipping wait — switching to ${getLabel(freshKey)}...`);
+            await abortableDelay(200, signal);
+            switchedKey = true;
+            break;
           }
 
           const extraContext =
-            consecutiveRateLimitHits > 1
-              ? ` (Retry ${consecutiveRateLimitHits}/${MAX_RATE_LIMIT_RETRIES})`
-              : "";
+            fullPoolWaits > 1 ? ` (Retry ${fullPoolWaits}/${MAX_FULL_POOL_WAITS})` : "";
           onStatusUpdate?.(
-            `Rate limit hit on ${activeModel}. Cooling down: ${i}s${extraContext}... (Click 'Skip Key' to bypass)`
+            `All ${poolSize > 1 ? poolSize + " keys" : "key"} cooling down on ${activeModel}: ${i}s${extraContext}...${poolSize > 1 ? " (Click 'Skip Key' to bypass)" : ""}`
           );
           await abortableDelay(1000, signal);
         }
@@ -471,32 +641,28 @@ export const generateSpeechFromText = async (
           continue;
         }
 
-        onStatusUpdate?.("Verifying server availability...");
-        await abortableDelay(600, signal);
+        onStatusUpdate?.("Retrying with next ready key...");
+        await abortableDelay(400, signal);
         continue;
       }
 
-      console.warn(`TTS generation attempt ${attempt} (${activeModel}) failed:`, error);
+      transientAttempts++;
+      console.warn(`TTS generation attempt ${transientAttempts} (${activeModel}) failed:`, error);
 
       if (
-        error?.status === 400 ||
-        error?.status === 401 ||
-        error?.status === 403 ||
-        error?.status === 404 ||
-        error?.status === 422 ||
-        (typeof error?.message === "string" &&
-          (error.message.includes("400") ||
-            error.message.includes("401") ||
-            error.message.includes("403") ||
-            error.message.includes("404") ||
-            error.message.includes("Model returned text instead of audio")))
+        errStatus === 400 ||
+        errStatus === 404 ||
+        errStatus === 422 ||
+        errMsg.includes("400") ||
+        errMsg.includes("404") ||
+        errMsg.includes("Model returned text instead of audio")
       ) {
         break;
       }
 
-      const maxRetriesForErr = error?.status === 500 ? 2 : MAX_RETRIES;
-      if (attempt < maxRetriesForErr) {
-        const backoff = 1000 * Math.pow(2, attempt);
+      const maxRetriesForErr = errStatus === 500 ? 2 : MAX_RETRIES;
+      if (transientAttempts < maxRetriesForErr) {
+        const backoff = 1000 * Math.pow(2, transientAttempts);
         onStatusUpdate?.(`Connection glitch. Retrying in ${backoff / 1000}s...`);
         await abortableDelay(backoff, signal);
       } else {

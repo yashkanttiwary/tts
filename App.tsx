@@ -39,6 +39,11 @@ import {
   DEFAULT_INTELLIGENCE_MODEL,
   getModelShortLabel,
   checkServerGeminiStatus,
+  KeyErrorInfo,
+  KeyPoolController,
+  isDailyQuotaError,
+  isInvalidKeyError,
+  parseRetryAfterMs,
 } from './services/geminiService';
 import VoiceSelector from './components/VoiceSelector';
 import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
@@ -246,8 +251,13 @@ export default function App() {
     return 9;
   });
 
-  // Rate Limiting History Ref
+  // Rate Limiting & Cooldown Tracking Refs
   const requestHistoryRef = useRef<Record<string, number[]>>({});
+  const modelCooldownRef = useRef<
+    Record<string, { until: number; reason: 'rate_limit' | 'daily_quota' | 'transient' }>
+  >({});
+  const invalidKeysRef = useRef<Record<string, number>>({});
+  const lastPickedKeyIndexRef = useRef<number>(-1);
 
   // Active Key Tracking
   const [activeKeyIndex, setActiveKeyIndex] = useState<number | null>(null);
@@ -709,9 +719,17 @@ export default function App() {
     }
   };
 
+  const resetKeyHealth = useCallback(() => {
+    requestHistoryRef.current = {};
+    modelCooldownRef.current = {};
+    invalidKeysRef.current = {};
+    lastPickedKeyIndexRef.current = -1;
+  }, []);
+
   const handleSaveApiKeys = (keys: string[], rememberInBrowser: boolean) => {
     setApiKeys(keys);
     apiKeysRef.current = keys;
+    resetKeyHealth();
     setRememberKeys(rememberInBrowser);
     try {
       localStorage.setItem(STORAGE_KEYS.REMEMBER_KEYS, String(rememberInBrowser));
@@ -730,6 +748,7 @@ export default function App() {
   const handleDisconnectApiKey = () => {
     setApiKeys([]);
     apiKeysRef.current = [];
+    resetKeyHealth();
     try {
       localStorage.removeItem(STORAGE_KEYS.API_KEYS);
       sessionStorage.removeItem(STORAGE_KEYS.API_KEYS_SESSION);
@@ -761,8 +780,10 @@ export default function App() {
   }, []);
 
   // --- SMART KEY POOL LOGIC ---
+  const getCooldownKey = (key: string, modelId?: string) => `${modelId || '*'}::${key}`;
+
   const getKeyStatus = useCallback(
-    (key: string, now: number) => {
+    (key: string, index: number, now: number, modelId?: string) => {
       if (!requestHistoryRef.current[key]) {
         requestHistoryRef.current[key] = [];
       }
@@ -771,40 +792,176 @@ export default function App() {
       );
       const history = requestHistoryRef.current[key];
       const count = history.length;
-      let waitTime = 0;
 
+      let rpmWait = 0;
       if (count >= rpmLimit) {
         const oldestRequestTime = history[0];
         const timeSinceOldest = now - oldestRequestTime;
-        waitTime = Math.max(0, RATE_WINDOW_MS - timeSinceOldest + 1000);
+        rpmWait = Math.max(0, RATE_WINDOW_MS - timeSinceOldest + 1000);
       }
-      return { key, waitTime, count };
+
+      // Invalid/auth-rejected keys are blocked globally
+      const invalidUntil = invalidKeysRef.current[key] || 0;
+      if (invalidUntil > now) {
+        return {
+          key,
+          index,
+          waitTime: invalidUntil - now,
+          count,
+          reason: 'invalid' as const,
+        };
+      }
+
+      // Check both global skip ('*') and model-specific cooldown
+      let cooldownWait = 0;
+      let cooldownReason: 'rate_limit' | 'daily_quota' | 'transient' | null = null;
+      const entries = [
+        { k: getCooldownKey(key, '*'), entry: modelCooldownRef.current[getCooldownKey(key, '*')] },
+        ...(modelId
+          ? [{ k: getCooldownKey(key, modelId), entry: modelCooldownRef.current[getCooldownKey(key, modelId)] }]
+          : []),
+      ];
+      for (const { k, entry } of entries) {
+        if (!entry) continue;
+        if (entry.until <= now) {
+          delete modelCooldownRef.current[k];
+          continue;
+        }
+        const remaining = entry.until - now;
+        if (remaining > cooldownWait) {
+          cooldownWait = remaining;
+          cooldownReason = entry.reason;
+        }
+      }
+
+      const waitTime = Math.max(rpmWait, cooldownWait);
+      const reason =
+        cooldownWait >= rpmWait && cooldownReason
+          ? cooldownReason
+          : rpmWait > 0
+          ? ('rpm' as const)
+          : ('ready' as const);
+
+      return { key, index, waitTime, count, reason };
     },
     [rpmLimit]
   );
 
-  const getBestKey = useCallback(() => {
-    const keys = apiKeysRef.current;
-    if (keys.length === 0) return null;
+  const getBestKey = useCallback(
+    (modelId?: string) => {
+      const keys = apiKeysRef.current;
+      if (keys.length === 0) return null;
 
-    const now = Date.now();
-    const statuses = keys.map((k) => getKeyStatus(k, now));
-    statuses.sort((a, b) => {
-      if (a.waitTime !== b.waitTime) return a.waitTime - b.waitTime;
-      return a.count - b.count;
-    });
+      const now = Date.now();
+      const total = keys.length;
+      const lastIdx = lastPickedKeyIndexRef.current;
+      const statuses = keys.map((k, idx) => getKeyStatus(k, idx, now, modelId));
 
-    return statuses[0];
-  }, [getKeyStatus]);
+      const rank = (reason: string) => {
+        if (reason === 'ready') return 0;
+        if (reason === 'transient' || reason === 'rate_limit' || reason === 'rpm') return 1;
+        if (reason === 'daily_quota') return 2;
+        return 3; // invalid
+      };
+
+      const roundRobinDistance = (idx: number) => (idx - lastIdx - 1 + total) % total;
+
+      statuses.sort((a, b) => {
+        const readyA = a.waitTime === 0 ? 0 : 1;
+        const readyB = b.waitTime === 0 ? 0 : 1;
+        if (readyA !== readyB) return readyA - readyB;
+
+        const rA = rank(a.reason);
+        const rB = rank(b.reason);
+        if (rA !== rB) return rA - rB;
+
+        if (a.waitTime !== b.waitTime) return a.waitTime - b.waitTime;
+        if (a.count !== b.count) return a.count - b.count;
+        return roundRobinDistance(a.index) - roundRobinDistance(b.index);
+      });
+
+      return statuses[0];
+    },
+    [getKeyStatus]
+  );
 
   const recordKeyUsage = useCallback((key: string) => {
     if (!requestHistoryRef.current[key]) requestHistoryRef.current[key] = [];
     requestHistoryRef.current[key].push(Date.now());
   }, []);
 
+  const reportKeyError = useCallback((key: string, info: KeyErrorInfo, modelId?: string) => {
+    if (!key) return;
+    const now = Date.now();
+    if (info.isInvalidKey || info.status === 401 || info.status === 403) {
+      invalidKeysRef.current[key] = now + 60 * 60 * 1000;
+      return;
+    }
+    if (info.isDailyQuota) {
+      modelCooldownRef.current[getCooldownKey(key, modelId)] = {
+        until: now + 30 * 60 * 1000,
+        reason: 'daily_quota',
+      };
+      return;
+    }
+    if (info.status === 503) {
+      modelCooldownRef.current[getCooldownKey(key, modelId)] = {
+        until: now + 10 * 1000,
+        reason: 'transient',
+      };
+      return;
+    }
+    // Standard 429 RPM rate limit
+    const waitMs = Math.min(120 * 1000, Math.max(info.retryAfterMs ?? 20 * 1000, 5000));
+    modelCooldownRef.current[getCooldownKey(key, modelId)] = {
+      until: now + waitMs,
+      reason: 'rate_limit',
+    };
+  }, []);
+
+  const reportKeySuccess = useCallback((key: string, modelId?: string) => {
+    if (!key) return;
+    delete invalidKeysRef.current[key];
+    delete modelCooldownRef.current[getCooldownKey(key, modelId)];
+    delete modelCooldownRef.current[getCooldownKey(key, '*')];
+  }, []);
+
+  const createKeyPoolController = useCallback(
+    (defaultModelId?: string): KeyPoolController => ({
+      getPoolSize: () => apiKeysRef.current.length,
+      getKeyLabel: (key: string) => {
+        const idx = apiKeysRef.current.indexOf(key);
+        return idx !== -1 ? `Key ${idx + 1}/${apiKeysRef.current.length}` : 'Key';
+      },
+      getKey: (peek: boolean = false, modelId?: string) => {
+        if (apiKeysRef.current.length === 0) return '';
+        const best = getBestKey(modelId || defaultModelId);
+        if (!best) throw new Error('No API keys available.');
+
+        if (!peek) {
+          lastPickedKeyIndexRef.current = best.index;
+          if (activeKeyRef.current !== best.key) {
+            activeKeyRef.current = best.key;
+            setActiveKeyIndex(best.index + 1);
+          }
+          recordKeyUsage(best.key);
+        }
+        return best.key;
+      },
+      reportError: (key: string, info: KeyErrorInfo, modelId?: string) => {
+        reportKeyError(key, info, modelId || defaultModelId);
+      },
+      reportSuccess: (key: string, modelId?: string) => {
+        reportKeySuccess(key, modelId || defaultModelId);
+      },
+    }),
+    [getBestKey, recordKeyUsage, reportKeyError, reportKeySuccess]
+  );
+
   const getKeyForUtilityRequest = useCallback((): string | null => {
     const best = getBestKey();
     if (!best) return null;
+    lastPickedKeyIndexRef.current = best.index;
     recordKeyUsage(best.key);
     return best.key;
   }, [getBestKey, recordKeyUsage]);
@@ -818,8 +975,14 @@ export default function App() {
     for (let i = 0; i < rpmLimit + 1; i++) {
       requestHistoryRef.current[currentKey].push(now);
     }
+    // Put key on a real 60s global cooldown so rotation immediately advances past it
+    modelCooldownRef.current[getCooldownKey(currentKey, '*')] = {
+      until: now + 60 * 1000,
+      reason: 'rate_limit',
+    };
 
-    setProgressMessage(`Skipping Key ${apiKeysRef.current.indexOf(currentKey) + 1}... switching...`);
+    const currentIdx = apiKeysRef.current.indexOf(currentKey) + 1;
+    setProgressMessage(`Skipping Key ${currentIdx}/${apiKeysRef.current.length}... switching...`);
   };
 
   // --- DOWNLOAD LOGIC (Zero-copy Blob creation) ---
@@ -902,10 +1065,6 @@ export default function App() {
     const article = /^[aeiou]/i.test(voiceData?.style || '') ? 'an' : 'a';
     const sampleText = `Hello! I am ${voiceName}. I have ${article} ${voiceData?.style.toLowerCase()} voice.`;
 
-    const keyData = apiKeysRef.current.length > 0 ? getBestKey() : null;
-    const keyToUse = keyData ? keyData.key : apiKeysRef.current[0] || '';
-    if (keyToUse) recordKeyUsage(keyToUse);
-
     const base64Audio = await generateSpeechFromText(
       {
         text: sampleText,
@@ -915,7 +1074,7 @@ export default function App() {
         model: ttsModel,
         allowFallback: allowModelFallback,
       },
-      keyToUse
+      apiKeysRef.current.length > 0 ? createKeyPoolController(ttsModel) : ''
     );
 
     const binaryString = atob(base64Audio);
@@ -1070,11 +1229,54 @@ export default function App() {
     setSpeakersStaleNotice(false);
 
     try {
-      const keyData = apiKeysRef.current.length > 0 ? getBestKey() : null;
-      const keyToUse = keyData ? keyData.key : apiKeysRef.current[0] || '';
-      if (keyToUse) recordKeyUsage(keyToUse);
+      const poolSize = apiKeysRef.current.length;
+      const maxTries = Math.max(1, poolSize);
+      let segments: SpeakerSegment[] | null = null;
+      let lastErr: any;
 
-      const segments = await detectSpeakers(currentText, keyToUse, undefined, intelligenceModel);
+      for (let attempt = 0; attempt < maxTries; attempt++) {
+        const keyData = poolSize > 0 ? getBestKey(intelligenceModel) : null;
+        const keyToUse = keyData ? keyData.key : '';
+        if (keyToUse && keyData) {
+          lastPickedKeyIndexRef.current = keyData.index;
+          recordKeyUsage(keyToUse);
+        }
+        try {
+          segments = await detectSpeakers(currentText, keyToUse, undefined, intelligenceModel);
+          if (keyToUse) reportKeySuccess(keyToUse, intelligenceModel);
+          break;
+        } catch (err: any) {
+          lastErr = err;
+          const msg = String(err?.message || '');
+          const statusCode = err?.status;
+          if (
+            keyToUse &&
+            (statusCode === 429 ||
+              statusCode === 503 ||
+              statusCode === 401 ||
+              statusCode === 403 ||
+              msg.includes('429') ||
+              msg.includes('RESOURCE_EXHAUSTED'))
+          ) {
+            reportKeyError(
+              keyToUse,
+              {
+                status: statusCode,
+                message: msg,
+                retryAfterMs: parseRetryAfterMs(msg),
+                isDailyQuota: isDailyQuotaError(msg),
+                isInvalidKey: isInvalidKeyError(statusCode, msg),
+              },
+              intelligenceModel
+            );
+            continue;
+          }
+          throw err;
+        }
+      }
+      if (!segments) {
+        throw lastErr || new Error('Failed to detect speakers.');
+      }
       setDetectedSpeakers(segments);
 
       const uniqueSpeakers: string[] = Array.from(new Set(segments.map((s) => s.speaker)));
@@ -1255,43 +1457,34 @@ export default function App() {
       setTotalChunksCount(generationChunks.length);
       saveToHistory(currentText);
 
-      const dynamicKeyProvider = (peek: boolean = false) => {
-        if (apiKeysRef.current.length === 0) {
-          return '';
-        }
-        const best = getBestKey();
-        if (!best) throw new Error('No API keys available.');
-
-        if (!peek) {
-          const idx = apiKeysRef.current.indexOf(best.key);
-          if (idx !== -1 && activeKeyRef.current !== best.key) {
-            activeKeyRef.current = best.key;
-            setActiveKeyIndex(idx + 1);
-          }
-          recordKeyUsage(best.key);
-        }
-        return best.key;
-      };
+      const keyPoolController = createKeyPoolController(ttsModel);
 
       const builtSegments: SegmentSummary[] = [];
 
       for (let i = 0; i < generationChunks.length; i++) {
         if (controller.signal.aborted) throw new Error('Generation cancelled.');
 
-        let bestKeyData = getBestKey();
+        let bestKeyData = getBestKey(ttsModel);
 
-        while (bestKeyData && bestKeyData.waitTime > 0) {
+        // Only pause here when all keys are temporarily busy under the RPM window
+        // (daily quota / invalid states are handled directly by generateSpeechFromText so fallback models can run)
+        while (
+          bestKeyData &&
+          bestKeyData.waitTime > 0 &&
+          bestKeyData.reason === 'rpm' &&
+          bestKeyData.waitTime <= 120000
+        ) {
           if (controller.signal.aborted) throw new Error('Generation cancelled.');
 
           const waitSeconds = Math.ceil(bestKeyData.waitTime / 1000);
-          const keyIndex = apiKeysRef.current.indexOf(bestKeyData.key) + 1;
+          const keyIndex = bestKeyData.index + 1;
 
           setProgressMessage(
-            `All keys busy (RPM Limit: ${rpmLimit}). Cooling down: ${waitSeconds}s... (Key ${keyIndex})`
+            `All ${apiKeysRef.current.length} keys busy (RPM Limit: ${rpmLimit}). Cooling down: ${waitSeconds}s... (Key ${keyIndex})`
           );
 
           await new Promise((r) => setTimeout(r, 250));
-          bestKeyData = getBestKey();
+          bestKeyData = getBestKey(ttsModel);
         }
 
         const chunk = generationChunks[i];
@@ -1314,10 +1507,15 @@ export default function App() {
             model: ttsModel,
             allowFallback: allowModelFallback,
           },
-          dynamicKeyProvider,
+          keyPoolController,
           (statusMsg) => {
             if (
               statusMsg.includes('limit') ||
+              statusMsg.includes('quota') ||
+              statusMsg.includes('busy') ||
+              statusMsg.includes('rejected') ||
+              statusMsg.includes('exhausted') ||
+              statusMsg.includes('cooling') ||
               statusMsg.includes('Cooling') ||
               statusMsg.includes('Verifying') ||
               statusMsg.includes('Retrying') ||
