@@ -128,20 +128,20 @@ const ModelModal: React.FC<ModelModalProps> = ({
       aria-labelledby="models-modal-title"
     >
       <div
-        className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col max-h-[90vh]"
+        className="relative w-full max-w-2xl bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400">
+            <div className="p-2 rounded-lg bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400">
               <Cpu className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="models-modal-title" className="text-lg font-bold text-slate-900 dark:text-white">
+              <h2 id="models-modal-title" className="text-lg font-bold text-zinc-900 dark:text-white">
                 Google AI Models
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Upgrade to the newest Google Speech, Vision OCR &amp; Parser models
               </p>
             </div>
@@ -150,7 +150,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close AI models dialog"
-            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -159,22 +159,22 @@ const ModelModal: React.FC<ModelModalProps> = ({
         {/* Body */}
         <div className="p-6 overflow-y-auto custom-scrollbar space-y-6 text-sm">
           {/* Quick 1-click upgrade banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-orange-50/80 dark:bg-orange-950/25 border border-orange-200 dark:border-orange-900/50">
             <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-indigo-950 dark:text-indigo-200 text-sm">
-                <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <div className="flex items-center gap-1.5 font-bold text-zinc-900 dark:text-white text-sm">
+                <Sparkles className="w-4 h-4 text-orange-600 dark:text-orange-400" />
                 <span>Recommended Latest Google Suite</span>
               </div>
-              <p className="text-xs text-indigo-800 dark:text-indigo-300">
-                Speech: <span className="font-mono font-semibold">{DEFAULT_TTS_MODEL}</span> · OCR &amp; Speakers:{' '}
-                <span className="font-mono font-semibold">{DEFAULT_INTELLIGENCE_MODEL}</span>
+              <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                Speech: <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">{DEFAULT_TTS_MODEL}</span> · OCR &amp; Speakers:{' '}
+                <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">{DEFAULT_INTELLIGENCE_MODEL}</span>
               </p>
             </div>
             <button
               type="button"
               onClick={handleUseLatestBest}
               disabled={isAlreadyLatest}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm disabled:opacity-50 whitespace-nowrap transition-colors"
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 shadow-sm disabled:opacity-50 whitespace-nowrap transition-colors"
             >
               {isAlreadyLatest ? 'Using Latest Best' : 'Switch to Latest Best'}
             </button>
@@ -183,8 +183,8 @@ const ModelModal: React.FC<ModelModalProps> = ({
           {/* Speech Generation (TTS) Models */}
           <section className="space-y-3">
             <div className="flex items-center gap-2">
-              <Volume2 className="w-4 h-4 text-indigo-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <Volume2 className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                 Speech Generation Engine (TTS)
               </h3>
             </div>
@@ -204,28 +204,28 @@ const ModelModal: React.FC<ModelModalProps> = ({
                     }}
                     className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 ${
                       isSelected
-                        ? 'bg-indigo-50/90 dark:bg-indigo-900/25 border-indigo-500 shadow-sm'
-                        : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/70 hover:border-indigo-300'
+                        ? 'bg-orange-50/70 dark:bg-orange-950/20 border-orange-500 shadow-sm'
+                        : 'bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">
+                        <span className="font-bold text-sm text-zinc-900 dark:text-white">
                           {model.name}
                         </span>
-                        <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">
                           {model.badge}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                         {model.description}
                       </p>
-                      <p className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
+                      <p className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">
                         {model.id}
                       </p>
                     </div>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-1" />
+                      <Check className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-1" />
                     )}
                   </button>
                 );
@@ -235,7 +235,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
             <div className="pt-1">
               <label
                 htmlFor="custom-tts-model"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
               >
                 Or enter any custom Google TTS model ID
               </label>
@@ -245,7 +245,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                 value={customTtsInput}
                 onChange={(e) => setCustomTtsInput(e.target.value)}
                 placeholder="e.g. gemini-3.8-flash-tts"
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-xs font-mono text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500"
               />
             </div>
           </section>
@@ -253,8 +253,8 @@ const ModelModal: React.FC<ModelModalProps> = ({
           {/* Vision OCR & Speaker Parsing Models */}
           <section className="space-y-3">
             <div className="flex items-center gap-2">
-              <Eye className="w-4 h-4 text-indigo-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <Eye className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                 Vision OCR &amp; Speaker Parsing Model
               </h3>
             </div>
@@ -274,28 +274,28 @@ const ModelModal: React.FC<ModelModalProps> = ({
                     }}
                     className={`w-full text-left p-3 rounded-xl border transition-all flex items-start justify-between gap-2 ${
                       isSelected
-                        ? 'bg-indigo-50/90 dark:bg-indigo-900/25 border-indigo-500 shadow-sm'
-                        : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/70 hover:border-indigo-300'
+                        ? 'bg-orange-50/70 dark:bg-orange-950/20 border-orange-500 shadow-sm'
+                        : 'bg-white dark:bg-zinc-950/60 border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white">
+                        <span className="font-bold text-xs text-zinc-900 dark:text-white">
                           {model.name}
                         </span>
-                        <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">
                           {model.badge}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                      <p className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-snug">
                         {model.description}
                       </p>
-                      <p className="text-[10px] font-mono text-slate-400 dark:text-slate-500 truncate">
+                      <p className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 truncate">
                         {model.id}
                       </p>
                     </div>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                      <Check className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
                     )}
                   </button>
                 );
@@ -305,7 +305,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
             <div className="pt-1">
               <label
                 htmlFor="custom-intel-model"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1"
               >
                 Or enter any custom Google Vision / Text model ID
               </label>
@@ -315,21 +315,21 @@ const ModelModal: React.FC<ModelModalProps> = ({
                 value={customIntelInput}
                 onChange={(e) => setCustomIntelInput(e.target.value)}
                 placeholder="e.g. gemini-helium"
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg text-xs font-mono text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-orange-500"
               />
             </div>
           </section>
 
           {/* Auto-fallback option */}
-          <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700/70">
+          <label className="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer bg-zinc-50 dark:bg-zinc-950/60 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800">
             <input
               type="checkbox"
               checked={allowFallback}
               onChange={(e) => setAllowFallback(e.target.checked)}
-              className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              className="mt-0.5 rounded border-zinc-300 text-orange-600 focus:ring-orange-500"
             />
             <span>
-              <strong className="font-semibold text-slate-800 dark:text-slate-100">
+              <strong className="font-semibold text-zinc-800 dark:text-zinc-100">
                 Auto-fallback if a model is unavailable on my key
               </strong>{' '}
               — if Google returns 404 or access restrictions for a newer model, automatically fall back to the next compatible Google model and show which one ran.
@@ -337,13 +337,13 @@ const ModelModal: React.FC<ModelModalProps> = ({
           </label>
 
           {/* Live Google Account Scanner */}
-          <section className="space-y-3 pt-1 border-t border-slate-200 dark:border-slate-800">
+          <section className="space-y-3 pt-1 border-t border-zinc-200 dark:border-zinc-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
                   Live Google Model Discovery
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Check Google directly for newly launched models enabled on your API key.
                 </p>
               </div>
@@ -351,7 +351,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                 type="button"
                 onClick={handleScanGoogleModels}
                 disabled={isScanning}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors disabled:opacity-50"
               >
                 {isScanning ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -363,25 +363,25 @@ const ModelModal: React.FC<ModelModalProps> = ({
             </div>
 
             {scanError && (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 text-xs text-amber-800 dark:text-amber-200">
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{scanError}</span>
               </div>
             )}
 
             {discoveredModels.length > 0 && (
-              <div className="max-h-48 overflow-y-auto custom-scrollbar border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="max-h-48 overflow-y-auto custom-scrollbar border border-zinc-200 dark:border-zinc-800 rounded-xl divide-y divide-zinc-200/70 dark:divide-zinc-800">
                 {discoveredModels.map((item) => (
                   <div
                     key={item.id}
-                    className="p-2.5 flex items-center justify-between gap-3 bg-white dark:bg-slate-900/60 text-xs"
+                    className="p-2.5 flex items-center justify-between gap-3 bg-white dark:bg-zinc-950/60 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-mono font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-100 truncate">
                         {item.id}
                       </p>
                       {item.displayName && item.displayName !== item.id && (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                           {item.displayName}
                         </p>
                       )}
@@ -395,7 +395,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                             TTS_MODEL_CATALOG.some((m) => m.id === item.id) ? '' : item.id
                           );
                         }}
-                        className="px-2 py-1 rounded bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-semibold hover:bg-indigo-100"
+                        className="px-2 py-1 rounded bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 font-semibold hover:bg-orange-100"
                       >
                         Use Speech
                       </button>
@@ -407,7 +407,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                             INTELLIGENCE_MODEL_CATALOG.some((m) => m.id === item.id) ? '' : item.id
                           );
                         }}
-                        className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-200"
+                        className="px-2 py-1 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold hover:bg-zinc-200"
                       >
                         Use OCR
                       </button>
@@ -420,18 +420,18 @@ const ModelModal: React.FC<ModelModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex justify-end gap-3 shrink-0">
+        <div className="p-5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 flex justify-end gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
+            className="px-4 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 rounded-xl transition-colors"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleApplySave}
-            className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-sm shadow-sm transition-all flex items-center gap-2"
+            className="px-6 py-2.5 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 rounded-xl font-bold text-sm shadow-sm transition-all flex items-center gap-2"
           >
             <Save className="w-4 h-4" />
             <span>Apply Models</span>

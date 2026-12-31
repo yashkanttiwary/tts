@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { VoiceOption } from '../types';
-import { Check, User, Play, Square, Loader2, AlertCircle } from 'lucide-react';
+import { Play, Square, Loader2, AlertCircle } from 'lucide-react';
 
 interface VoiceSelectorProps {
   voices: VoiceOption[];
@@ -30,7 +30,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
     audio.onerror = () => {
       setPlayingVoice(null);
       setLoadingVoice(null);
-      setPreviewError('Could not play voice preview audio.');
+      setPreviewError('Could not play voice sample.');
     };
     return () => {
       audio.pause();
@@ -70,7 +70,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
         setPlayingVoice(voiceName);
       }
     } catch (err: any) {
-      setPreviewError(err?.message || 'Voice preview failed.');
+      setPreviewError(err?.message || 'Voice sample failed.');
       setPlayingVoice(null);
     } finally {
       setLoadingVoice(null);
@@ -78,25 +78,26 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700/60">
-        <div className="flex items-center gap-2">
-          <User className="w-4 h-4 text-indigo-500" />
-          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-            Voice Persona
-          </span>
-        </div>
-        <span className="text-[11px] text-slate-400 dark:text-slate-500">Tap play to preview</span>
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
+          Voice Talent
+        </span>
+        <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Audition sample</span>
       </div>
 
       {previewError && (
-        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 text-xs text-amber-800 dark:text-amber-200">
+        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 text-xs text-red-800 dark:text-red-300">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span className="flex-1">{previewError}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-2.5" role="radiogroup" aria-label="Voice Persona">
+      <div
+        className="divide-y divide-zinc-200/80 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-white dark:bg-zinc-900/60"
+        role="radiogroup"
+        aria-label="Voice Persona"
+      >
         {voices.map((voice) => {
           const isSelected = selectedVoice === voice.name;
           const isPlaying = playingVoice === voice.name;
@@ -105,49 +106,54 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
           return (
             <div
               key={voice.name}
-              className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border transition-all duration-150 ${
+              className={`relative flex items-center justify-between gap-2 px-3 py-2 transition-colors ${
                 isSelected
-                  ? 'bg-indigo-50/90 dark:bg-indigo-900/25 border-indigo-500 shadow-sm'
-                  : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/60 hover:border-indigo-300 dark:hover:border-slate-600'
+                  ? 'bg-orange-50/70 dark:bg-orange-950/20'
+                  : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
               } ${disabled ? 'opacity-60' : ''}`}
             >
+              {isSelected && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-orange-600 dark:bg-orange-500"
+                />
+              )}
+
               <button
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
                 disabled={disabled}
                 onClick={() => onSelect(voice.name)}
-                className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed"
+                className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left py-1 pl-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:cursor-not-allowed"
               >
-                <div
+                <span
                   aria-hidden="true"
-                  className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center text-sm font-bold transition-colors ${
+                  className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
                     isSelected
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-orange-600 dark:bg-orange-500'
+                      : 'bg-zinc-300 dark:bg-zinc-700'
                   }`}
-                >
-                  {voice.name[0]}
-                </div>
+                />
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-baseline gap-2">
                     <span
-                      className={`font-semibold text-sm truncate ${
+                      className={`text-sm font-bold truncate ${
                         isSelected
-                          ? 'text-indigo-800 dark:text-indigo-200'
-                          : 'text-slate-800 dark:text-slate-100'
+                          ? 'text-zinc-950 dark:text-white'
+                          : 'text-zinc-800 dark:text-zinc-200'
                       }`}
                     >
                       {voice.name}
                     </span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />}
+                    <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 shrink-0">
+                      {voice.gender}
+                    </span>
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    <span>{voice.gender}</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>{voice.style}</span>
-                  </div>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
+                    {voice.style}
+                  </p>
                 </div>
               </button>
 
@@ -157,11 +163,11 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 disabled={disabled || (loadingVoice !== null && !isLoading)}
                 aria-label={isPlaying ? `Stop ${voice.name} preview` : `Preview ${voice.name} voice`}
                 aria-pressed={isPlaying}
-                title={isPlaying ? `Stop ${voice.name} preview` : `Preview ${voice.name}`}
-                className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed ${
+                title={isPlaying ? `Stop ${voice.name} sample` : `Audition ${voice.name}`}
+                className={`w-10 h-10 rounded-lg shrink-0 flex items-center justify-center border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed ${
                   isPlaying || isLoading
-                    ? 'bg-indigo-600 border-indigo-600 text-white'
-                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-600 dark:hover:text-indigo-300'
+                    ? 'bg-orange-700 border-orange-700 text-white'
+                    : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-orange-600 hover:text-orange-700 dark:hover:text-orange-400'
                 }`}
               >
                 {isLoading ? (
@@ -169,7 +175,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 ) : isPlaying ? (
                   <Square className="w-3.5 h-3.5 fill-current" />
                 ) : (
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                 )}
               </button>
             </div>

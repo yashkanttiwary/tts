@@ -6,7 +6,7 @@ export interface SpeakerSegment {
 }
 
 export const DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts";
-export const DEFAULT_INTELLIGENCE_MODEL = "gemini-helium";
+export const DEFAULT_INTELLIGENCE_MODEL = "gemini-3.5-flash-lite";
 
 export const TTS_MODEL_CATALOG: GoogleModelOption[] = [
   {
@@ -33,23 +33,23 @@ export const TTS_MODEL_CATALOG: GoogleModelOption[] = [
 
 export const INTELLIGENCE_MODEL_CATALOG: GoogleModelOption[] = [
   {
-    id: "gemini-helium",
-    name: "Gemini Helium",
-    shortLabel: "Gemini Helium",
-    category: "intelligence",
-    badge: "Latest Best",
-    description:
-      "Newest Google Flash model for sharp image Vision OCR and fast, accurate script speaker segmentation.",
-    apiMode: "interactions",
-  },
-  {
     id: "gemini-3.5-flash-lite",
     name: "Gemini 3.5 Flash-Lite",
     shortLabel: "3.5 Flash-Lite",
     category: "intelligence",
-    badge: "High Speed",
+    badge: "Recommended Fast",
     description:
-      "Lightweight model for ultra-fast speaker parsing and everyday image text extraction.",
+      "Ultra-fast low-latency Google model (~2s) for instant speaker casting and everyday image text extraction.",
+    apiMode: "interactions",
+  },
+  {
+    id: "gemini-helium",
+    name: "Gemini Helium",
+    shortLabel: "Gemini Helium",
+    category: "intelligence",
+    badge: "Deep Reasoning",
+    description:
+      "Newest Google Flash model with deeper reasoning for dense multi-column image OCR and complex scripts.",
     apiMode: "interactions",
   },
   {
@@ -188,7 +188,7 @@ async function postApiJson<T>(
     const errMsg =
       data?.error ||
       (response.status === 404
-        ? `API route ${path} returned 404 (backend server not running on this URL). Use the Dev preview or a deployed Cloud Run instance instead of a static Share preview.`
+        ? `API route ${path} returned 404 (backend API route not deployed on this URL). If deploying on Vercel, redeploy with the /api serverless functions included; in AI Studio, use the Dev preview or Cloud Run.`
         : `Request failed with status ${response.status}`);
     const err: any = new Error(errMsg);
     err.status = data?.status || response.status;

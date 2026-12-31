@@ -1,93 +1,158 @@
-
 import React, { useEffect, useRef } from 'react';
 
 interface AudioVisualizerProps {
   analyser: AnalyserNode | null;
   isGenerating: boolean;
+  isDarkMode?: boolean;
 }
 
-const AudioVisualizer: React.FC<AudioVisualizerProps> = ({ analyser, isGenerating }) => {
+/**
+ * Precision studio signal & segmented VU meter canvas.
+ * Pauses animation when hidden or reduced-motion is preferred.
+ */
+const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
+  analyser,
+  isGenerating,
+  isDarkMode = false,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animationRef = useRef<number>(0);
+  const smoothedLevelRef = useRef<number>(0);
+  const peakHoldRef = useRef<number>(0);
 
   useEffect(() => {
-    if (!analyser || !canvasRef.current) return;
-
     const canvas = canvasRef.current;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Configuration
-    analyser.fftSize = 256;
-    const bufferLength = analyser.frequencyBinCount;
-    const dataArray = new Uint8Array(bufferLength);
-    
-    // Adjust canvas size for retina displays
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    const draw = () => {
-      if (!isGenerating) {
-        // Clear canvas if stopped
-        ctx.clearRect(0, 0, rect.width, rect.height);
-        
-        // Draw idle line
-        ctx.beginPath();
-        ctx.strokeStyle = 'rgba(99, 102, 241, 0.2)'; // Indigo-500 low opacity
-        ctx.lineWidth = 2;
-        ctx.moveTo(0, rect.height / 2);
-        ctx.lineTo(rect.width, rect.height / 2);
-        ctx.stroke();
-        
+    let dataArray: Uint8Array<ArrayBuffer> | null = null;
+    if (analyser) {
+      analyser.fftSize = 128;
+      dataArray = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    }
+
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(120, Math.floor(rect.width));
+      const h = Math.max(40, Math.floor(rect.height));
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { width: w, height: h };
+    };
+
+    const drawStaticOrFrame = () => {
+      if (document.hidden && isGenerating) {
+        animationRef.current = requestAnimationFrame(drawStaticOrFrame);
         return;
       }
 
-      animationRef.current = requestAnimationFrame(draw);
-      analyser.getByteFrequencyData(dataArray);
+      const { width, height } = syncSize();
+      ctx.clearRect(0, 0, width, height);
 
-      ctx.clearRect(0, 0, rect.width, rect.height);
+      const barCount = Math.min(36, Math.max(18, Math.floor(width / 10)));
+      const gap = 3;
+      const barWidth = (width - gap * (barCount - 1)) / barCount;
+      const cy = height / 2;
 
-      const barWidth = (rect.width / bufferLength) * 2.5;
-      let barHeight;
-      let x = 0;
+      const tickColor = isDarkMode ? 'rgba(161, 161, 170, 0.22)' : 'rgba(82, 82, 91, 0.18)';
+      const activeColor = isDarkMode ? '#f97316' : '#ea580c';
+      const peakColor = isDarkMode ? '#fbbf24' : '#d97706';
 
-      for (let i = 0; i < bufferLength; i++) {
-        barHeight = (dataArray[i] / 255) * rect.height;
-        
-        // Gradient color
-        const gradient = ctx.createLinearGradient(0, rect.height - barHeight, 0, rect.height);
-        gradient.addColorStop(0, '#818cf8'); // Indigo-400
-        gradient.addColorStop(1, '#6366f1'); // Indigo-500
+      // Baseline reference rule
+      ctx.strokeStyle = tickColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, cy);
+      ctx.lineTo(width, cy);
+      ctx.stroke();
 
-        ctx.fillStyle = gradient;
-        
-        // Draw rounded bars
-        const radius = 2;
+      let energy = 0;
+      if (isGenerating && analyser && dataArray) {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          sum += dataArray[i];
+        }
+        energy = sum / (dataArray.length * 255);
+      }
+
+      // Smooth analog ballistics (fast attack, gentle release)
+      if (energy > smoothedLevelRef.current) {
+        smoothedLevelRef.current = smoothedLevelRef.current * 0.4 + energy * 0.6;
+      } else {
+        smoothedLevelRef.current = smoothedLevelRef.current * 0.86 + energy * 0.14;
+      }
+      if (smoothedLevelRef.current > peakHoldRef.current) {
+        peakHoldRef.current = smoothedLevelRef.current;
+      } else {
+        peakHoldRef.current = Math.max(0, peakHoldRef.current - 0.008);
+      }
+
+      for (let i = 0; i < barCount; i++) {
+        const x = i * (barWidth + gap);
+        let mag = 0;
+
+        if (isGenerating && analyser && dataArray && !prefersReducedMotion) {
+          const binIdx = Math.min(
+            dataArray.length - 1,
+            Math.floor((i / barCount) * (dataArray.length * 0.65))
+          );
+          mag = Math.max(0.08, (dataArray[binIdx] / 255) * 0.92);
+        } else if (isGenerating) {
+          // Subtle steady pulse bar when motion is reduced or analyser idle
+          mag = 0.25;
+        }
+
+        const maxHalf = (height - 10) / 2;
+        const barH = Math.max(2, mag * maxHalf * 2);
+        const y = cy - barH / 2;
+
+        ctx.fillStyle = isGenerating ? (mag > 0.72 ? peakColor : activeColor) : tickColor;
         ctx.beginPath();
-        ctx.roundRect(x, rect.height - barHeight, barWidth, barHeight, [radius, radius, 0, 0]);
+        ctx.roundRect(x, y, barWidth, barH, 1.5);
         ctx.fill();
+      }
 
-        x += barWidth + 1;
+      if (isGenerating && !prefersReducedMotion) {
+        animationRef.current = requestAnimationFrame(drawStaticOrFrame);
       }
     };
 
-    draw();
+    drawStaticOrFrame();
+
+    const handleResize = () => drawStaticOrFrame();
+    const handleVisibility = () => {
+      if (!document.hidden && isGenerating) {
+        cancelAnimationFrame(animationRef.current);
+        drawStaticOrFrame();
+      }
+    };
+
+    window.addEventListener('resize', handleResize);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current);
-      }
+      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [analyser, isGenerating]);
+  }, [analyser, isGenerating, isDarkMode]);
 
   return (
-    <canvas 
-      ref={canvasRef} 
-      className="w-full h-16 rounded-lg opacity-80"
-      style={{ width: '100%', height: '64px' }}
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="w-full h-11 block"
+      style={{ width: '100%', height: '44px' }}
     />
   );
 };

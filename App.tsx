@@ -10,13 +10,12 @@ import {
   Key,
   Check,
   Download,
-  Volume2,
+  Radio,
   StopCircle,
   Clock,
   Pause,
   Save,
   Layers,
-  Zap,
   FastForward,
   Settings,
   Users,
@@ -25,9 +24,6 @@ import {
   RotateCcw,
   History,
   HelpCircle,
-  ChevronDown,
-  ChevronUp,
-  Gauge,
   Sparkles,
   Cpu,
 } from 'lucide-react';
@@ -51,6 +47,7 @@ import HistoryModal from './components/HistoryModal';
 import HelpModal from './components/HelpModal';
 import ModelModal from './components/ModelModal';
 import AudioVisualizer from './components/AudioVisualizer';
+import StudioAudioPlayer from './components/StudioAudioPlayer';
 import { WORKER_CODE } from './workers/workerBlob';
 import { createSilentWavUrl, createWavBlobFromChunks, pcmToWav } from './utils/audioUtils';
 
@@ -1263,28 +1260,38 @@ export default function App() {
     <div className={isDarkMode ? 'dark' : ''}>
       <audio ref={silentAudioRef} id="background-audio" loop playsInline src={silentWavUrl || undefined} />
 
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col gap-5">
-          {/* Compact Top Header */}
-          <header className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800">
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
-                Gemini Voice Studio
-              </h1>
-              <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400">
-                Long-form speech, multi-speaker dialogue &amp; background listening
-              </p>
+      <div className="min-h-screen bg-[#F7F7F5] dark:bg-[#0C0D10] text-zinc-900 dark:text-zinc-100 transition-colors duration-200">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5">
+          {/* Top Console Strip */}
+          <header className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                aria-hidden="true"
+                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors ${
+                  isGenerating
+                    ? 'bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.8)]'
+                    : status === TTSStatus.SUCCESS
+                    ? 'bg-emerald-500'
+                    : 'bg-zinc-300 dark:bg-zinc-700'
+                }`}
+              />
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-xl font-bold tracking-tight text-zinc-950 dark:text-white truncate">
+                  Gemini Voice Studio
+                </h1>
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               <button
                 type="button"
-                onClick={() => setIsHelpOpen(true)}
-                aria-label="How this app works"
-                title="How it works"
-                className="p-2 min-w-[38px] sm:min-w-[40px] min-h-[38px] sm:min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                onClick={() => setIsModelsOpen(true)}
+                aria-label="Choose Google AI models"
+                title={`Speech: ${ttsModel} · OCR: ${intelligenceModel}`}
+                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 hover:border-orange-500/60 text-xs font-bold transition-colors whitespace-nowrap"
               >
-                <HelpCircle className="w-4 h-4" />
+                <Cpu className="w-4 h-4 text-orange-700 dark:text-orange-400" />
+                <span className="hidden sm:inline">{getModelShortLabel(ttsModel)}</span>
               </button>
 
               <button
@@ -1292,7 +1299,7 @@ export default function App() {
                 onClick={() => setIsHistoryOpen(true)}
                 aria-label="Open recent scripts"
                 title="Recent Scripts"
-                className="p-2 sm:px-3 min-w-[38px] sm:min-w-[40px] min-h-[38px] sm:min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 text-xs font-bold transition-colors whitespace-nowrap"
               >
                 <History className="w-4 h-4" />
                 <span className="hidden md:inline">History</span>
@@ -1300,21 +1307,10 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setIsModelsOpen(true)}
-                aria-label="Choose Google AI models"
-                title="Switch Google AI Models (Speech & OCR)"
-                className="p-2 sm:px-3 min-w-[38px] sm:min-w-[40px] min-h-[38px] sm:min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:border-indigo-300 dark:hover:border-indigo-700 text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                <Cpu className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                <span className="hidden sm:inline">{getModelShortLabel(ttsModel)}</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setIsSettingsOpen(true)}
                 aria-label="Settings and RPM limits"
                 title="Settings & Limits"
-                className="p-2 min-w-[38px] sm:min-w-[40px] min-h-[38px] sm:min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -1322,10 +1318,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsApiModalOpen(true)}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold transition-colors whitespace-nowrap ${
                   hasAnyApiAccess
-                    ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-indigo-600 hover:bg-indigo-500 border-indigo-600 text-white'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white border-zinc-900 dark:border-zinc-100 text-white dark:text-zinc-900'
                 }`}
               >
                 {keyCount > 0 ? (
@@ -1354,26 +1350,28 @@ export default function App() {
                 type="button"
                 onClick={() => setIsDarkMode(!isDarkMode)}
                 aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                title={isDarkMode ? 'Light mode' : 'Dark mode'}
-                className="p-2 min-w-[38px] sm:min-w-[40px] min-h-[38px] sm:min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                title={isDarkMode ? 'Daylight studio' : 'Night booth'}
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
               >
                 {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsHelpOpen(true)}
+                aria-label="How this app works"
+                title="Studio guide"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+              >
+                <HelpCircle className="w-4 h-4" />
               </button>
             </div>
           </header>
 
-          <main className="flex flex-col lg:grid lg:grid-cols-12 gap-5 lg:min-h-[720px]">
-            {/* Sidebar: Voice, Language, Speakers & Styles */}
-            <aside className="lg:col-span-4 flex flex-col gap-4 order-2 lg:order-1">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm overflow-y-auto lg:max-h-[690px] custom-scrollbar space-y-6">
-                <LanguageSelector
-                  selectedLanguage={selectedLanguage}
-                  onSelect={setSelectedLanguage}
-                  disabled={isGenerating}
-                />
-
-                <div className="h-px bg-slate-200 dark:bg-slate-800" />
-
+          <main className="flex flex-col lg:grid lg:grid-cols-12 gap-5 lg:items-start">
+            {/* Left Studio Margin Rail: Cast, Language & Multi-Speaker */}
+            <aside className="lg:col-span-4 order-2 lg:order-1">
+              <div className="bg-white dark:bg-[#13151A] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-5">
                 <VoiceSelector
                   voices={VOICES}
                   selectedVoice={selectedVoice}
@@ -1382,12 +1380,20 @@ export default function App() {
                   onPlayPreview={handleVoicePreview}
                 />
 
-                <div className="h-px bg-slate-200 dark:bg-slate-800" />
+                <div className="h-px bg-zinc-200 dark:bg-zinc-800" />
+
+                <LanguageSelector
+                  selectedLanguage={selectedLanguage}
+                  onSelect={setSelectedLanguage}
+                  disabled={isGenerating}
+                />
+
+                <div className="h-px bg-zinc-200 dark:bg-zinc-800" />
 
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Users className="w-4 h-4 text-indigo-500" />
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-2">
+                      <Users className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
                       <span>Multi-Speaker Casting</span>
                     </h3>
                     <button
@@ -1397,26 +1403,30 @@ export default function App() {
                       aria-label="Toggle Multi-Speaker Casting"
                       onClick={() => setIsMultiSpeaker(!isMultiSpeaker)}
                       disabled={isGenerating}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                        isMultiSpeaker ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
-                      }`}
+                      className="min-w-[44px] min-h-[40px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
                     >
                       <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          isMultiSpeaker ? 'translate-x-6' : 'translate-x-1'
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                          isMultiSpeaker ? 'bg-orange-700 dark:bg-orange-600' : 'bg-zinc-300 dark:bg-zinc-700'
                         }`}
-                      />
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                            isMultiSpeaker ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </span>
                     </button>
                   </div>
 
                   {isMultiSpeaker && (
-                    <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3.5 border border-slate-200 dark:border-slate-700 space-y-3">
+                    <div className="bg-zinc-50 dark:bg-zinc-950/70 rounded-xl p-3.5 border border-zinc-200 dark:border-zinc-800 space-y-3">
                       <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => handleDetectSpeakers()}
                           disabled={isGenerating || isDetecting}
-                          className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold py-2.5 px-3 rounded-lg transition-colors disabled:opacity-50"
+                          className="flex-1 min-h-[40px] flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-bold py-2 px-3 rounded-lg transition-colors disabled:opacity-50"
                         >
                           {isDetecting ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -1429,29 +1439,29 @@ export default function App() {
                           type="button"
                           onClick={() => updateEditorText(DIALOGUE_SAMPLE, false)}
                           disabled={isGenerating || isDetecting}
-                          className="px-3 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-semibold text-slate-700 dark:text-slate-200 rounded-lg transition-colors whitespace-nowrap"
+                          className="px-3 py-2 min-h-[40px] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 text-xs font-bold text-zinc-700 dark:text-zinc-200 rounded-lg transition-colors whitespace-nowrap"
                           title="Load a sample multi-speaker dialogue script"
                         >
-                          Sample
+                          Load Dialogue
                         </button>
                       </div>
 
                       {speakersStaleNotice && (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                        <p className="text-xs text-amber-800 dark:text-amber-300">
                           Script changed — click Detect Speakers before generating to use updated lines.
                         </p>
                       )}
 
                       {detectedSpeakers.length > 0 && (
                         <div className="space-y-2.5 pt-1">
-                          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400">
                             Assigned Voices ({detectedSpeakers.length} lines)
                           </p>
                           {(Array.from(new Set(detectedSpeakers.map((s) => s.speaker))) as string[]).map(
                             (speaker) => (
                               <div key={speaker} className="flex items-center justify-between gap-3">
                                 <span
-                                  className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate w-1/2"
+                                  className="text-xs font-medium text-zinc-700 dark:text-zinc-200 truncate w-1/2"
                                   title={speaker}
                                 >
                                   {speaker}
@@ -1466,7 +1476,7 @@ export default function App() {
                                     }))
                                   }
                                   disabled={isGenerating}
-                                  className="w-1/2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs px-2.5 py-2 focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 outline-none text-slate-800 dark:text-slate-200"
+                                  className="w-1/2 min-h-[40px] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-xs px-2.5 py-2 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none text-zinc-800 dark:text-zinc-200"
                                 >
                                   {VOICES.map((v) => (
                                     <option key={v.name} value={v.name}>
@@ -1483,125 +1493,94 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="h-px bg-slate-200 dark:bg-slate-800" />
-
-                <StylePresets
-                  presets={PRESETS}
-                  selectedInstruction={instruction}
-                  onSelect={setInstruction}
-                  disabled={isGenerating}
-                />
-              </div>
-
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex gap-3 items-start">
-                <div className="bg-indigo-50 dark:bg-indigo-900/30 p-2 rounded-lg shrink-0">
-                  <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                </div>
-                <div className="text-xs space-y-1 min-w-0 flex-1">
-                  <p className="font-semibold text-slate-800 dark:text-slate-100">
-                    Smart Key Pool · <span className="font-mono tabular-nums">{rpmLimit}</span> RPM/key
-                  </p>
-                  <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Speech: <span className="font-mono text-slate-700 dark:text-slate-200">{ttsModel}</span> · OCR:{' '}
-                    <span className="font-mono text-slate-700 dark:text-slate-200">{intelligenceModel}</span>{' '}
-                    <button
-                      type="button"
-                      onClick={() => setIsModelsOpen(true)}
-                      className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
-                    >
-                      Change model
-                    </button>
-                  </p>
+                {/* Single clean hardware/rate readout */}
+                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-400">
+                  <span>Pool · {rpmLimit} RPM/key</span>
+                  <span className="truncate">OCR · {intelligenceModel}</span>
                 </div>
               </div>
             </aside>
 
-            {/* Main Workspace: Toolbar, Editor, Progress & Player */}
+            {/* Primary Workspace: Direction + Open Script Sheet + Docked Transport Deck */}
             <section className="lg:col-span-8 flex flex-col order-1 lg:order-2">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex flex-col flex-1 overflow-hidden">
-                {/* Toolbar */}
-                <div className="flex flex-wrap items-center gap-2 p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0">
-                  <div className="flex-1 min-w-[180px]">
-                    <input
-                      type="text"
-                      value={instruction}
-                      onChange={(e) => setInstruction(e.target.value)}
-                      placeholder="Style Direction (e.g. 'Whisper urgently...')"
-                      aria-label="Style direction instruction"
-                      disabled={isGenerating}
-                      className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 placeholder:text-slate-400 dark:placeholder:text-slate-500"
-                    />
-                  </div>
+              <div className="bg-white dark:bg-[#13151A] border border-zinc-200 dark:border-zinc-800 rounded-2xl flex flex-col flex-1 overflow-hidden">
+                {/* Direction & Script Actions Header */}
+                <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 space-y-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex-1 min-w-[200px]">
+                      <input
+                        type="text"
+                        value={instruction}
+                        onChange={(e) => setInstruction(e.target.value)}
+                        placeholder="Style Direction (e.g. 'Calm documentary host, deliberate pauses...')"
+                        aria-label="Style direction instruction"
+                        disabled={isGenerating}
+                        className="w-full min-h-[40px] bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500 placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
+                      />
+                    </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => setIsDocumentScannerOpen(true)}
-                      disabled={isGenerating}
-                      className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
-                      title="Import text from PDF, DOCX, TXT, MD, or Image"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-indigo-500" />
-                      <span>Import</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={livePreview}
-                      onClick={() => setLivePreview(!livePreview)}
-                      disabled={isGenerating}
-                      className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap disabled:opacity-50 ${
-                        livePreview
-                          ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-200'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                      title="Stream audio segments live as they finish generating"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>Preview: {livePreview ? 'On' : 'Off'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => updateEditorText(DEFAULT_TEXT, true)}
-                      disabled={isGenerating}
-                      className="flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
-                      title="Load starter sample script"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Sample</span>
-                    </button>
-
-                    {text.trim().length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
-                        onClick={() => {
-                          setUndoDraft(text);
-                          updateEditorText('', false);
-                        }}
+                        onClick={() => setIsDocumentScannerOpen(true)}
                         disabled={isGenerating}
-                        aria-label="Clear script text"
-                        title="Clear text"
-                        className="flex items-center gap-1 px-2.5 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-red-600 hover:border-red-300 dark:hover:text-red-400 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        title="Import text from PDF, DOCX, TXT, MD, or Image"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Clear</span>
+                        <FileText className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
+                        <span>Import</span>
                       </button>
-                    )}
+
+                      <button
+                        type="button"
+                        onClick={() => updateEditorText(DEFAULT_TEXT, true)}
+                        disabled={isGenerating}
+                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        title="Load starter sample script"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Starter Script</span>
+                      </button>
+
+                      {text.trim().length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUndoDraft(text);
+                            updateEditorText('', false);
+                          }}
+                          disabled={isGenerating}
+                          aria-label="Clear script text"
+                          title="Clear text"
+                          className="flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-red-700 hover:border-red-300 dark:hover:text-red-400 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Clear</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Quick Styles directly paired with Direction */}
+                  <StylePresets
+                    presets={PRESETS}
+                    selectedInstruction={instruction}
+                    onSelect={setInstruction}
+                    disabled={isGenerating}
+                  />
                 </div>
 
                 {/* Undo banner after replacing draft or clearing */}
                 {undoDraft !== null && (
-                  <div className="bg-indigo-50 dark:bg-indigo-900/25 border-b border-indigo-200 dark:border-indigo-800/40 px-4 py-2 flex items-center justify-between gap-3 text-xs">
-                    <span className="text-indigo-900 dark:text-indigo-200 font-medium">
+                  <div className="bg-orange-50 dark:bg-orange-950/30 border-b border-orange-200 dark:border-orange-900/40 px-5 py-2 flex items-center justify-between gap-3 text-xs">
+                    <span className="text-zinc-900 dark:text-orange-100 font-medium">
                       Previous draft replaced. Want it back?
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={handleUndoImport}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[40px] rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-bold"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Undo</span>
@@ -1609,7 +1588,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setUndoDraft(null)}
-                        className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 px-1.5"
+                        className="text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white px-2.5 py-1.5 min-h-[40px] font-medium"
                       >
                         Dismiss
                       </button>
@@ -1617,8 +1596,8 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Main Script Editor */}
-                <div className="flex-1 relative min-h-[260px] lg:min-h-[340px]">
+                {/* Open Script Reading Sheet */}
+                <div className="flex-1 relative min-h-[260px] lg:min-h-[360px]">
                   <div
                     ref={editorRef}
                     role="textbox"
@@ -1627,19 +1606,19 @@ export default function App() {
                     contentEditable={!isGenerating}
                     onInput={handleInput}
                     onPaste={handlePaste}
-                    data-placeholder="Type, paste, or import your text here..."
-                    className="rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[480px] p-5 sm:p-6 text-base leading-relaxed text-slate-800 dark:text-slate-100 focus:outline-none custom-scrollbar"
+                    data-placeholder="Write or paste your script here..."
+                    className="rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] p-5 sm:p-7 text-base leading-[1.7] text-zinc-900 dark:text-zinc-100 focus:outline-none custom-scrollbar"
                     suppressContentEditableWarning={true}
                   />
 
                   {isGenerating && (
-                    <div className="absolute inset-0 bg-white/60 dark:bg-slate-900/60 backdrop-blur-[1px] z-20 flex items-center justify-center p-6 pointer-events-none">
+                    <div className="absolute inset-0 bg-white/75 dark:bg-[#0C0D10]/75 backdrop-blur-[1px] z-20 flex items-center justify-center p-6 pointer-events-none">
                       {currentSegmentPreview && (
-                        <div className="max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 shadow-lg text-left space-y-1.5">
-                          <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                            Currently rendering segment {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))}
+                        <div className="max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-lg text-left space-y-1.5">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                            Recording Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))}
                           </p>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                          <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
                             {currentSegmentPreview}
                           </p>
                         </div>
@@ -1648,8 +1627,8 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Live Script Telemetry Bar (Word count, Char limit, Duration estimate) */}
-                <div className="px-4 sm:px-6 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {/* Live Script Telemetry Bar */}
+                <div className="px-5 sm:px-7 py-2 border-t border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-zinc-600 dark:text-zinc-400 tabular-nums">
                   <div className="flex items-center gap-3">
                     <span>{wordCount.toLocaleString()} words</span>
                     <span aria-hidden="true">·</span>
@@ -1657,51 +1636,52 @@ export default function App() {
                     {charCount > 100000 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-amber-600 dark:text-amber-400 font-medium">
-                          Long script (use Save So Far or Segments for easy export)
+                        <span className="text-amber-800 dark:text-amber-300 font-sans font-medium">
+                          Long script (use Save So Far or Takes for export)
                         </span>
                       </>
                     )}
                   </div>
-                  <span className={charCount > MAX_CHARS * 0.9 ? 'text-amber-600 font-semibold' : ''}>
+                  <span className={charCount > MAX_CHARS * 0.9 ? 'text-orange-700 dark:text-orange-400 font-bold' : ''}>
                     {charCount.toLocaleString()} / {MAX_CHARS.toLocaleString()} chars
                   </span>
                 </div>
 
                 {/* Generation Progress Bar */}
                 {isGenerating && (
-                  <div className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 px-5 py-3.5 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                  <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-5 py-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-300 tabular-nums">
                       <div className="flex items-center gap-2">
-                        <span>Progress</span>
+                        <span className="inline-block w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+                        <span>Recording</span>
                         {activeKeyIndex !== null && (
-                          <span className="text-indigo-600 dark:text-indigo-400">
-                            · Using Key {activeKeyIndex}
+                          <span className="font-mono text-orange-600 dark:text-orange-400">
+                            · Key {activeKeyIndex}
                           </span>
                         )}
                       </div>
-                      <span>{Math.round(progress)}% Complete</span>
+                      <span className="font-mono">{Math.round(progress)}%</span>
                     </div>
-                    <div className="relative h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                    <div className="relative h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
                       <div
-                        className="absolute top-0 left-0 h-full bg-indigo-600 transition-all duration-300 ease-out"
+                        className="absolute top-0 left-0 h-full bg-orange-600 dark:bg-orange-500 transition-all duration-300 ease-out"
                         style={{ width: `${progress}%` }}
                       />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <span className="text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
-                        Segment {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} /{' '}
+                      <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono tabular-nums">
+                        Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} /{' '}
                         {Math.max(1, totalChunksCount)}
                       </span>
 
                       <div className="flex items-center gap-2.5">
                         {isRateLimit ? (
-                          <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
+                          <span className="text-xs text-amber-700 dark:text-amber-400 font-semibold flex items-center gap-1">
                             <Clock className="w-3.5 h-3.5" />
                             <span>{progressMessage}</span>
                           </span>
                         ) : (
-                          <span className="text-xs text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                          <span className="text-xs text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             <span>{progressMessage || 'Rendering...'}</span>
                           </span>
@@ -1711,7 +1691,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleSkipKey}
-                            className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-400 hover:text-amber-600 transition-colors flex items-center gap-1"
+                            className="px-2.5 py-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-md text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-orange-400 hover:text-orange-600 transition-colors flex items-center gap-1"
                             title="Force switch to another API key"
                           >
                             <FastForward className="w-3 h-3" />
@@ -1725,7 +1705,7 @@ export default function App() {
 
                 {/* Error Banner */}
                 {error && (
-                  <div className="bg-red-50 dark:bg-red-900/20 border-t border-red-200 dark:border-red-900/40 px-5 py-3 flex items-center gap-3">
+                  <div className="bg-red-50 dark:bg-red-950/40 border-t border-red-200 dark:border-red-900/50 px-5 py-3 flex items-center gap-3">
                     <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
                     <p className="text-xs sm:text-sm text-red-700 dark:text-red-300 font-medium flex-1">
                       {error}
@@ -1733,113 +1713,67 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setError('')}
-                      className="text-xs font-semibold text-red-600 dark:text-red-300 hover:underline px-2 py-1"
+                      className="text-xs font-bold text-red-800 dark:text-red-300 hover:underline px-3 py-2 min-h-[40px]"
                     >
                       Dismiss
                     </button>
                   </div>
                 )}
 
-                {/* Action Bar & Audio Player */}
-                <div className="p-4 sm:p-5 bg-slate-50/80 dark:bg-slate-800/30 border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center gap-4 shrink-0">
+                {/* Docked Studio Transport & VU Deck */}
+                <div className="p-4 sm:px-5 sm:py-4 bg-zinc-50/80 dark:bg-zinc-950/50 border-t border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row items-stretch md:items-center gap-3.5 shrink-0">
                   <div
-                    className={`flex-1 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden ${
-                      status === TTSStatus.SUCCESS ? 'p-0' : 'p-2.5 flex items-center min-h-[56px]'
+                    className={`flex-1 bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden ${
+                      status === TTSStatus.SUCCESS ? 'p-0' : 'px-3 py-2 flex items-center min-h-[56px]'
                     }`}
                   >
                     {status === TTSStatus.SUCCESS && audioUrl ? (
-                      <div className="w-full flex flex-col">
-                        <audio
-                          ref={audioRef}
-                          controls
-                          src={audioUrl}
-                          onLoadedMetadata={() => {
-                            if (audioRef.current) audioRef.current.playbackRate = playbackRate;
-                          }}
-                          onPlay={() => {
-                            if (audioRef.current) audioRef.current.playbackRate = playbackRate;
-                            wireFinishedPlayerMediaSession();
-                            if ('mediaSession' in navigator) {
-                              navigator.mediaSession.playbackState = 'playing';
-                            }
-                          }}
-                          onPause={() => {
-                            if ('mediaSession' in navigator) {
-                              navigator.mediaSession.playbackState = 'paused';
-                            }
-                          }}
-                          onEnded={() => {
-                            if ('mediaSession' in navigator) {
-                              navigator.mediaSession.playbackState = 'none';
-                            }
-                          }}
-                          className="w-full h-12 block focus:outline-none"
-                        />
-                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={handleDownload}
-                              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1.5 py-1"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Download Full Audio (.wav)</span>
-                            </button>
-
-                            {segmentSummaries.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => setShowSegmentsList(!showSegmentsList)}
-                                className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 flex items-center gap-1 py-1 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-                              >
-                                <span>Segments ({segmentSummaries.length})</span>
-                                {showSegmentsList ? (
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                ) : (
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Speed Controls */}
-                          <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
-                            <Gauge className="w-3.5 h-3.5 text-slate-400 mr-1" />
-                            {SPEED_OPTIONS.map((rate) => (
-                              <button
-                                key={rate}
-                                type="button"
-                                onClick={() => setPlaybackRate(rate)}
-                                className={`px-2 py-1 rounded text-[11px] font-mono tabular-nums font-semibold transition-colors ${
-                                  playbackRate === rate
-                                    ? 'bg-indigo-600 text-white'
-                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-indigo-400'
-                                }`}
-                              >
-                                {rate}x
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
+                      <StudioAudioPlayer
+                        audioRef={audioRef}
+                        audioUrl={audioUrl}
+                        playbackRate={playbackRate}
+                        speedOptions={SPEED_OPTIONS}
+                        onSpeedChange={setPlaybackRate}
+                        onDownload={handleDownload}
+                        segmentCount={segmentSummaries.length}
+                        showSegmentsList={showSegmentsList}
+                        onToggleSegments={() => setShowSegmentsList(!showSegmentsList)}
+                        onMediaPlay={() => {
+                          wireFinishedPlayerMediaSession();
+                          if ('mediaSession' in navigator) {
+                            navigator.mediaSession.playbackState = 'playing';
+                          }
+                        }}
+                        onMediaPause={() => {
+                          if ('mediaSession' in navigator) {
+                            navigator.mediaSession.playbackState = 'paused';
+                          }
+                        }}
+                        onMediaEnded={() => {
+                          if ('mediaSession' in navigator) {
+                            navigator.mediaSession.playbackState = 'none';
+                          }
+                        }}
+                      />
                     ) : isGenerating ? (
-                      <div className="w-full flex items-center justify-between gap-3 px-2">
+                      <div className="w-full flex items-center justify-between gap-3">
                         <div className="flex-1 min-w-[60px]">
                           <AudioVisualizer
                             analyser={analyserRef.current}
                             isGenerating={livePreview && !isPreviewPaused}
+                            isDarkMode={isDarkMode}
                           />
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
                           {livePreview && (
                             <button
                               type="button"
                               onClick={togglePreviewPause}
                               className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${
                                 isPreviewPaused
-                                  ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 text-amber-700 dark:text-amber-300'
-                                  : 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-300 text-indigo-700 dark:text-indigo-200'
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-800 dark:text-amber-300'
+                                  : 'bg-orange-50 dark:bg-orange-950/40 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300'
                               }`}
                             >
                               {isPreviewPaused ? (
@@ -1855,7 +1789,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={handleDownloadPartial}
-                              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border bg-emerald-50 dark:bg-emerald-900/20 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors"
+                              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors"
                               title="Download segments generated so far"
                             >
                               <Save className="w-3.5 h-3.5" />
@@ -1866,7 +1800,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleStop}
-                            className="flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/40 transition-colors"
+                            className="flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 transition-colors"
                           >
                             <StopCircle className="w-4 h-4" />
                             <span>Stop</span>
@@ -1874,24 +1808,51 @@ export default function App() {
                         </div>
                       </div>
                     ) : (
-                      <div className="w-full flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span>
-                          {progressMessage
-                            ? progressMessage
-                            : hasCustomDraft
-                            ? 'Ready to generate speech'
-                            : 'Ready — try the starter text or paste your own'}
-                        </span>
-                        {pcmChunksRef.current.length > 0 && (
+                      <div className="w-full flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 flex-1 min-w-[160px]">
+                          <div className="w-24 sm:w-28 shrink-0">
+                            <AudioVisualizer
+                              analyser={null}
+                              isGenerating={false}
+                              isDarkMode={isDarkMode}
+                            />
+                          </div>
+                          <span className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
+                            {progressMessage
+                              ? progressMessage
+                              : hasCustomDraft
+                              ? 'Ready to record speech'
+                              : 'Ready — edit the starter script or paste yours'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={handleDownloadPartial}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold"
+                            aria-pressed={livePreview}
+                            onClick={() => setLivePreview(!livePreview)}
+                            className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border transition-colors whitespace-nowrap ${
+                              livePreview
+                                ? 'bg-orange-50 dark:bg-orange-950/40 border-orange-300 dark:border-orange-800/70 text-orange-800 dark:text-orange-300'
+                                : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                            }`}
+                            title="Stream audio segments live while rendering"
                           >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download Partial ({processedChunks})</span>
+                            <Radio className="w-3.5 h-3.5" />
+                            <span>Monitor Live: {livePreview ? 'On' : 'Off'}</span>
                           </button>
-                        )}
+
+                          {pcmChunksRef.current.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleDownloadPartial}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Save Partial ({processedChunks})</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1901,10 +1862,10 @@ export default function App() {
                       type="button"
                       onClick={handleGenerate}
                       disabled={!text.trim()}
-                      className={`w-full md:w-auto px-7 py-3.5 min-h-[48px] rounded-xl font-bold text-white shadow-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+                      className={`w-full md:w-auto px-6 py-3 min-h-[48px] rounded-xl font-bold shadow-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
                         !text.trim()
-                          ? 'bg-slate-300 dark:bg-slate-700 cursor-not-allowed opacity-70'
-                          : 'bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99]'
+                          ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 cursor-not-allowed'
+                          : 'bg-orange-700 hover:bg-orange-800 text-white active:scale-[0.99]'
                       }`}
                     >
                       {status === TTSStatus.SUCCESS ? (
@@ -1919,25 +1880,25 @@ export default function App() {
 
                 {/* Collapsible Per-Segment Downloads */}
                 {status === TTSStatus.SUCCESS && showSegmentsList && segmentSummaries.length > 1 && (
-                  <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 p-4 space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
-                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      Individual Segments (safe downloads for long scripts)
+                  <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4 space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
+                    <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                      Individual Takes (safe downloads for long scripts)
                     </p>
                     {segmentSummaries.map((seg) => (
                       <div
                         key={seg.index}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs"
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums">
-                            Segment {seg.index} · {seg.voice} ({seg.charCount} chars)
+                          <p className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                            Take {seg.index} · {seg.voice} ({seg.charCount} chars)
                           </p>
-                          <p className="text-slate-500 dark:text-slate-400 truncate">{seg.previewText}</p>
+                          <p className="text-zinc-500 dark:text-zinc-400 truncate">{seg.previewText}</p>
                         </div>
                         <a
                           href={seg.wavUrl}
                           download={`gemini-segment-${seg.index}.wav`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-semibold hover:bg-indigo-100 shrink-0"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-100 shrink-0"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>WAV</span>
