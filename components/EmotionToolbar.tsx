@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Wand2,
   Loader2,
@@ -9,15 +9,27 @@ import {
   Plus,
   X,
   RotateCcw,
+  Search,
+  BookmarkPlus,
+  Trash2,
 } from 'lucide-react';
 import {
+  ALL_EMOTION_TAG_TABS,
   EMOTION_TAGS,
-  EMOTION_TAG_CATEGORIES,
   EmotionTagCategory,
+  EmotionTagItem,
   EmotionTagKind,
+  classifyEmotionTag,
+  extractUniqueTagsFromScript,
   formatBracketTag,
+  normalizeTagName,
 } from '../data/emotionTags';
 import { EmotionIntensity } from '../services/geminiService';
+
+export interface CustomEmotionTag {
+  tag: string; // normalized lowercase without brackets
+  hint: string;
+}
 
 interface EmotionToolbarProps {
   intensity: EmotionIntensity;
@@ -25,11 +37,15 @@ interface EmotionToolbarProps {
   onAutoTag: () => void;
   isTagging: boolean;
   hasText: boolean;
+  scriptText: string;
   tagCount: number;
   isTagView: boolean;
   onToggleTagView: () => void;
   onStripTags: () => void;
   onInsertTag: (formattedTag: string) => void;
+  customTags: CustomEmotionTag[];
+  onSaveCustomTag: (tag: string, hint?: string) => void;
+  onDeleteCustomTag: (tag: string) => void;
   directorNote: string;
   onDismissNote: () => void;
   onUndoDirector?: () => void;
@@ -54,17 +70,23 @@ const KIND_BUTTON_STYLES: Record<EmotionTagKind, string> = {
     'bg-emerald-50/80 text-emerald-900 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800/70 dark:hover:bg-emerald-900/60 dark:hover:border-emerald-600',
 };
 
+type TabFilter = 'All' | EmotionTagCategory;
+
 const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   intensity,
   onIntensityChange,
   onAutoTag,
   isTagging,
   hasText,
+  scriptText,
   tagCount,
   isTagView,
   onToggleTagView,
   onStripTags,
   onInsertTag,
+  customTags,
+  onSaveCustomTag,
+  onDeleteCustomTag,
   directorNote,
   onDismissNote,
   onUndoDirector,
@@ -72,17 +94,73 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   disabled = false,
 }) => {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<EmotionTagCategory>('Emotions');
-  const [customTag, setCustomTag] = useState('');
+  const [activeTab, setActiveTab] = useState<TabFilter>('Emotions');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [customTagInput, setCustomTagInput] = useState('');
+  const [saveToLibrary, setSaveToLibrary] = useState(true);
 
-  const categoryTags = EMOTION_TAGS.filter((t) => t.category === activeCategory);
+  const customTagItems: EmotionTagItem[] = useMemo(
+    () =>
+      customTags.map((c) => ({
+        tag: c.tag,
+        label: c.tag,
+        category: 'My Tags',
+        kind: classifyEmotionTag(c.tag),
+        hint: c.hint || 'Custom saved cue',
+        isCustom: true,
+      })),
+    [customTags]
+  );
+
+  const allTags = useMemo(() => [...customTagItems, ...EMOTION_TAGS], [customTagItems]);
+
+  const knownTagSet = useMemo(
+    () => new Set(allTags.map((item) => item.tag.toLowerCase())),
+    [allTags]
+  );
+
+  // Detect any brand-new [tags] currently typed/AI-inserted in the script that aren't in the library yet
+  const newScriptTags = useMemo(() => {
+    if (!isPaletteOpen) return [];
+    return extractUniqueTagsFromScript(scriptText).filter((t) => !knownTagSet.has(t));
+  }, [isPaletteOpen, scriptText, knownTagSet]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: allTags.length, 'My Tags': customTagItems.length };
+    for (const item of EMOTION_TAGS) {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    }
+    return counts;
+  }, [allTags.length, customTagItems.length]);
+
+  const filteredTags = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const base =
+      q.length > 0
+        ? allTags
+        : activeTab === 'All'
+        ? allTags
+        : allTags.filter((t) => t.category === activeTab);
+
+    if (!q) return base;
+    return base.filter(
+      (item) =>
+        item.tag.toLowerCase().includes(q) ||
+        item.hint.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+    );
+  }, [allTags, activeTab, searchQuery]);
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const formatted = formatBracketTag(customTag);
-    if (!formatted) return;
+    const normalized = normalizeTagName(customTagInput);
+    const formatted = formatBracketTag(customTagInput);
+    if (!normalized || !formatted) return;
+    if (saveToLibrary && !knownTagSet.has(normalized)) {
+      onSaveCustomTag(normalized, 'Custom saved cue');
+    }
     onInsertTag(formatted);
-    setCustomTag('');
+    setCustomTagInput('');
   };
 
   return (
@@ -155,6 +233,9 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
           >
             <Tag className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400" />
             <span>Insert Tag</span>
+            <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+              {allTags.length}
+            </span>
           </button>
 
           {tagCount > 0 && (
@@ -233,72 +314,154 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
         </div>
       )}
 
-      {/* Collapsible Manual Emotion Tag Palette */}
+      {/* Searchable 600+ Tag Library Palette */}
       {isPaletteOpen && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Search + count header */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={`Search ${allTags.length} tags (e.g. whisper, noir, laugh, hype)...`}
+                aria-label="Search emotion tags"
+                className="w-full pl-8 pr-3 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D121C] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 dark:focus:ring-cyan-400/30 focus:border-blue-600 dark:focus:border-cyan-400"
+              />
+            </div>
+            <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
+              {filteredTags.length} shown · click to insert
+            </span>
+          </div>
+
+          {/* Newly detected tags in script that aren't saved yet */}
+          {newScriptTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 mr-1">
+                New in script:
+              </span>
+              {newScriptTags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onSaveCustomTag(tag, 'Saved from script')}
+                  className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-md border border-blue-300 dark:border-cyan-700/70 bg-blue-50 dark:bg-cyan-950/50 text-[11px] font-mono text-blue-800 dark:text-cyan-200 hover:bg-blue-100 dark:hover:bg-cyan-900/60 transition-colors"
+                  title={`Save [${tag}] to My Tags library`}
+                >
+                  <BookmarkPlus className="w-3 h-3" />
+                  <span>[{tag}]</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Category Tabs */}
+          {!searchQuery.trim() && (
             <div
               role="tablist"
               aria-label="Emotion tag categories"
               className="flex flex-wrap items-center gap-1"
             >
-              {EMOTION_TAG_CATEGORIES.map((category) => {
-                const selected = activeCategory === category;
+              {(['All', ...ALL_EMOTION_TAG_TABS] as TabFilter[]).map((tab) => {
+                const selected = activeTab === tab;
+                const count = categoryCounts[tab] ?? 0;
                 return (
                   <button
-                    key={category}
+                    key={tab}
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setActiveCategory(category)}
-                    className={`px-2.5 py-1.5 min-h-[32px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    onClick={() => setActiveTab(tab)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       selected
                         ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                         : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
-                    {category}
+                    <span>{tab}</span>
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        selected ? 'opacity-80' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <span className="text-[11px] text-slate-600 dark:text-slate-400">
-              Click a tag to insert at cursor
-            </span>
+          )}
+
+          {/* Scrollable Tag Grid */}
+          <div
+            className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1 py-0.5"
+            role="group"
+            aria-label={searchQuery.trim() ? 'Search results' : `${activeTab} tags`}
+          >
+            {filteredTags.length === 0 ? (
+              <p className="text-xs text-slate-600 dark:text-slate-400 py-3 px-1">
+                {activeTab === 'My Tags' && !searchQuery.trim()
+                  ? 'No saved custom tags yet. Add one below (or type any [tag] in your script) to grow your library.'
+                  : 'No matching tags found. Type it below to insert and save it to My Tags.'}
+              </p>
+            ) : (
+              filteredTags.map((item) => (
+                <div key={`${item.category}-${item.tag}`} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onInsertTag(`[${item.tag}]`)}
+                    title={`${item.category} · ${item.hint}`}
+                    className={`px-2 py-1 min-h-[30px] border text-[11px] font-mono font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                      item.isCustom ? 'rounded-l-md border-r-0' : 'rounded-md'
+                    } ${KIND_BUTTON_STYLES[item.kind]}`}
+                  >
+                    [{item.tag}]
+                  </button>
+                  {item.isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCustomTag(item.tag)}
+                      title={`Delete [${item.tag}] from My Tags`}
+                      aria-label={`Delete custom tag ${item.tag}`}
+                      className={`px-1.5 py-1 min-h-[30px] rounded-r-md border text-[11px] transition-colors flex items-center ${KIND_BUTTON_STYLES[item.kind]} hover:text-red-700 dark:hover:text-red-300`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${activeCategory} tags`}>
-            {categoryTags.map((item) => (
-              <button
-                key={item.tag}
-                type="button"
-                disabled={disabled}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onInsertTag(`[${item.tag}]`)}
-                title={item.hint}
-                className={`px-2.5 py-1.5 min-h-[32px] rounded-md border text-[11px] font-mono font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${KIND_BUTTON_STYLES[item.kind]}`}
-              >
-                [{item.tag}]
-              </button>
-            ))}
-          </div>
-
+          {/* Add & Save Custom Tag form */}
           <form
             onSubmit={handleCustomSubmit}
-            className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800"
+            className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800"
           >
             <input
               type="text"
-              value={customTag}
-              onChange={(e) => setCustomTag(e.target.value)}
-              placeholder="Custom cue (e.g. hushed awe, dry laugh)..."
+              value={customTagInput}
+              onChange={(e) => setCustomTagInput(e.target.value)}
+              placeholder="New tag (e.g. hushed awe, heavy accent)..."
               aria-label="Custom emotion tag"
               maxLength={46}
               className="flex-1 min-w-[180px] px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D121C] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 dark:focus:ring-cyan-400/30 focus:border-blue-600 dark:focus:border-cyan-400"
             />
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 cursor-pointer whitespace-nowrap select-none">
+              <input
+                type="checkbox"
+                checked={saveToLibrary}
+                onChange={(e) => setSaveToLibrary(e.target.checked)}
+                className="rounded border-slate-300 text-blue-700 dark:text-cyan-500 focus:ring-blue-600 dark:focus:ring-cyan-400"
+              />
+              <span>Save to My Tags</span>
+            </label>
             <button
               type="submit"
-              disabled={disabled || !customTag.trim()}
+              disabled={disabled || !customTagInput.trim()}
               className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />

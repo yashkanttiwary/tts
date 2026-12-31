@@ -3,48 +3,100 @@
 
 const INLINE_BURST_MAP = new Map([
   ['short pause', '<short pause>'],
+  ['micro pause', '<short pause>'],
   ['brief pause', '<short pause>'],
   ['pause', '<short pause>'],
-  ['micro pause', '<short pause>'],
   ['beat', '<short pause>'],
+  ['two beats', '<long pause>'],
+  ['pause for effect', '<short pause>'],
+  ['snap pause', '<short pause>'],
+  ['sudden stop', '<short pause>'],
+  ['awkward pause', '<long pause>'],
+  ['reflective pause', '<long pause>'],
   ['long pause', '<long pause>'],
   ['dramatic pause', '<long pause>'],
   ['extended pause', '<long pause>'],
   ['silence', '<long pause>'],
   ['breath', '<breath>'],
   ['breathes', '<breath>'],
+  ['quick breath', '<breath>'],
   ['deep breath', '<breath>'],
   ['inhale', '<breath>'],
   ['inhales', '<breath>'],
+  ['sharp inhale', '<gasp>'],
   ['exhale', '<sigh>'],
   ['exhales', '<sigh>'],
+  ['long exhale', '<sigh>'],
+  ['heavy exhale', '<sigh>'],
+  ['phew', '<sigh>'],
   ['sigh', '<sigh>'],
   ['sighs', '<sigh>'],
+  ['soft sigh', '<sigh>'],
+  ['heavy sigh', '<sigh>'],
+  ['relieved sigh', '<sigh>'],
+  ['weary sigh', '<sigh>'],
+  ['wistful sigh', '<sigh>'],
   ['gasp', '<gasp>'],
   ['gasps', '<gasp>'],
+  ['soft gasp', '<gasp>'],
+  ['sharp gasp', '<gasp>'],
   ['laugh', '<laugh>'],
   ['laughs', '<laugh>'],
   ['laughing', '<laugh>'],
+  ['soft laugh', '<laugh>'],
+  ['short laugh', '<chuckle>'],
+  ['warm laugh', '<laugh>'],
+  ['belly laugh', '<laugh>'],
+  ['burst out laughing', '<laugh>'],
+  ['nervous laugh', '<chuckle>'],
+  ['bitter laugh', '<chuckle>'],
+  ['wry laugh', '<chuckle>'],
+  ['awkward laugh', '<chuckle>'],
+  ['hysterical laugh', '<laugh>'],
+  ['evil laugh', '<cackle>'],
   ['chuckle', '<chuckle>'],
   ['chuckles', '<chuckle>'],
   ['chuckling', '<chuckle>'],
+  ['low chuckle', '<chuckle>'],
+  ['dry chuckle', '<chuckle>'],
+  ['dark chuckle', '<chuckle>'],
   ['snicker', '<snicker>'],
   ['snickers', '<snicker>'],
   ['giggle', '<giggle>'],
   ['giggles', '<giggle>'],
+  ['cackle', '<cackle>'],
+  ['cackles', '<cackle>'],
   ['cough', '<cough>'],
   ['coughs', '<cough>'],
+  ['dry cough', '<cough>'],
   ['clears throat', '<throat clear>'],
   ['clear throat', '<throat clear>'],
   ['throat clear', '<throat clear>'],
+  ['nervous throat clear', '<throat clear>'],
   ['yawn', '<yawn>'],
   ['yawns', '<yawn>'],
   ['groan', '<groan>'],
   ['groans', '<groan>'],
+  ['low groan', '<groan>'],
+  ['ugh', '<groan>'],
+  ['grunt', '<grunt>'],
+  ['grunts', '<grunt>'],
+  ['pant', '<pant>'],
+  ['panting', '<pant>'],
+  ['wheezing', '<pant>'],
   ['sob', '<sob>'],
   ['sobs', '<sob>'],
+  ['weep', '<sob>'],
+  ['whimper', '<whimper>'],
+  ['crying', '<sob>'],
   ['sniff', '<sniff>'],
+  ['sniffle', '<sniff>'],
   ['scoff', '<scoff>'],
+  ['hmph', '<scoff>'],
+  ['sneeze', '<sneeze>'],
+  ['gulp', '<swallow>'],
+  ['swallows', '<swallow>'],
+  ['hiccup', '<hiccup>'],
 ]);
 
 const STYLE_CUE_MAP = new Map([
@@ -351,11 +403,17 @@ STRICT RULES:
 - ALWAYS use lowercase square brackets: [tag]. Never use parentheses (), curly braces {}, asterisks *, or angle brackets <>.
 - ${intensityGuide}
 - ${languageNote}
-- Prefer concise, vivid 1-2 word tags from this proven vocabulary (and occasionally a crisp 2-word character-specific cue when it truly fits):
-  * Emotions: [excited], [warm], [happy], [sad], [angry], [furious], [suspense], [tense], [mysterious], [scared], [panicked], [nervous], [confident], [proud], [sarcastic], [curious], [shocked], [relieved], [frustrated], [menacing], [tender], [hopeful], [playful], [serious], [dramatic]
-  * Delivery: [whisper], [softly], [quietly], [loudly], [shouting], [deadpan], [flat], [raspy], [intimate], [commanding], [trembling], [smiling], [bitter], [cold]
-  * Pacing & Pauses: [short pause], [long pause], [beat], [slowly], [fast], [urgent], [measured], [deliberate]
-  * Reactions & Breaths: [breath], [deep breath], [inhale], [exhale], [sigh], [gasp], [laugh], [chuckle], [snicker], [cough], [clears throat], [groan]
+- Prefer concise, vivid 1-3 word tags drawn from these 10 performance families (you may also invent a precise 1-3 word character-specific cue whenever it genuinely elevates the read):
+  * Emotions: [happy], [joyful], [warm], [tender], [nostalgic], [sad], [heartbroken], [grief-stricken], [regretful], [bitter], [angry], [furious], [seething], [defiant], [shocked], [awestruck], [curious], [skeptical], [anxious], [nervous], [vulnerable], [resigned], [relieved], [proud], [triumphant], [serious], [solemn], [sincere]
+  * Delivery: [whisper], [softly], [quietly], [hushed], [under breath], [intimate], [close-mic], [breathy], [raspy], [gravelly], [husky], [velvety], [booming], [crisp], [clipped], [punchy], [monotone], [deadpan], [conversational], [commanding], [stern], [cold], [icy], [smiling], [pleading], [confessional], [secretive], [trembling], [voice breaking], [choked up]
+  * Pacing & Pauses: [short pause], [micro pause], [long pause], [dramatic pause], [beat], [two beats], [silence], [slowly], [ultra-slow], [measured], [deliberate], [hesitating], [trailing off], [fast], [rapid fire], [urgent], [accelerating], [slowing down], [snap pause], [comedic timing], [crescendo]
+  * Reactions & Sounds: [breath], [deep breath], [sharp inhale], [exhale], [long exhale], [sigh], [heavy sigh], [relieved sigh], [gasp], [laugh], [soft laugh], [nervous laugh], [bitter laugh], [chuckle], [dry chuckle], [dark chuckle], [giggle], [snicker], [cackle], [cough], [clears throat], [yawn], [groan], [grunt], [scoff], [tsk], [sniff], [sniffle], [sob], [gulp], [panting], [mhm], [shh]
+  * Suspense & Horror: [suspense], [ominous], [eerie], [creepy], [sinister], [menacing], [chilling], [haunted], [creeping dread], [paranoid], [terrified], [panicked], [breath-held], [calculating], [unhinged], [cliffhanger], [mysterious], [grim]
+  * Comedy & Wit: [sarcastic], [ironic], [dry humor], [deadpan comedy], [wry], [snarky], [sassy], [cheeky], [mischievous], [teasing], [smug], [self-deprecating], [sheepish], [awkward], [mock-serious], [unimpressed], [understated], [aside], [punchline]
+  * Story & Cinema: [cinematic], [epic], [mythic], [heroic], [tragic], [poetic], [literary], [reflective], [philosophical], [world-weary], [noir], [gritty], [bittersweet], [reverent], [climactic], [revelation], [flashback], [documentary], [true crime], [confession], [quiet resolve]
+  * Ads & Creators: [hook energy], [scroll-stopper], [punchy ad], [hype], [upbeat], [relatable], [candid], [authentic], [blunt], [hype-free], [debunking], [luxury], [minimalist], [bold claim], [price reveal], [offer drop], [warm cta], [hard cta], [closing tagline]
+  * Characters: [narrator], [storyteller], [villain], [detective], [coach], [mentor], [elder], [monarch], [rebel], [trickster], [news anchor], [commentator], [sleep guide], [robot], [broken robot], [smooth ai]
+  * Energy: [barely audible], [faint], [subdued], [calm], [grounded], [steady], [firm], [bold], [elevated], [intense], [charged], [fierce], [explosive], [shouting], [fierce whisper], [restrained], [exhausted], [fading out]
 
 Active Character Context:
 - Character Preset: ${characterLabel || 'Custom Style'}

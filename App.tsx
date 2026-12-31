@@ -47,10 +47,10 @@ import {
   isInvalidKeyError,
   parseRetryAfterMs,
 } from './services/geminiService';
-import { countEmotionTags, stripEmotionTags } from './data/emotionTags';
+import { countEmotionTags, normalizeTagName, stripEmotionTags } from './data/emotionTags';
 import VoiceSelector from './components/VoiceSelector';
 import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
-import EmotionToolbar from './components/EmotionToolbar';
+import EmotionToolbar, { CustomEmotionTag } from './components/EmotionToolbar';
 import EmotionTagViewer from './components/EmotionTagViewer';
 import LanguageSelector from './components/LanguageSelector';
 import ApiKeyModal from './components/ApiKeyModal';
@@ -85,6 +85,7 @@ const STORAGE_KEYS = {
   INTELLIGENCE_MODEL: 'gemini_voice_studio_intel_model',
   ALLOW_MODEL_FALLBACK: 'gemini_voice_studio_model_fallback',
   USER_PROMPTS: 'gemini_voice_studio_user_prompts',
+  CUSTOM_TAGS: 'gemini_voice_studio_custom_tags',
 };
 
 const VOICES: VoiceOption[] = [
@@ -355,6 +356,26 @@ export default function App() {
   const [isTagView, setIsTagView] = useState(false);
   const [directorNote, setDirectorNote] = useState('');
   const [preEmotionDraft, setPreEmotionDraft] = useState<string | null>(null);
+  const [customEmotionTags, setCustomEmotionTags] = useState<CustomEmotionTag[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_TAGS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((item) => item && typeof item.tag === 'string' && item.tag.trim().length > 0)
+            .map((item) => ({
+              tag: normalizeTagName(item.tag),
+              hint: typeof item.hint === 'string' && item.hint.trim() ? item.hint.trim() : 'Custom saved cue',
+            }))
+            .filter((item) => item.tag.length > 0);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
   const savedSelectionRef = useRef<Range | null>(null);
 
   // History State
@@ -494,6 +515,14 @@ export default function App() {
       // ignore
     }
   }, [userPrompts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.CUSTOM_TAGS, JSON.stringify(customEmotionTags));
+    } catch {
+      // ignore
+    }
+  }, [customEmotionTags]);
 
   useEffect(() => {
     try {
@@ -2191,11 +2220,26 @@ export default function App() {
                   onAutoTag={handleAutoTagEmotions}
                   isTagging={isTaggingEmotions}
                   hasText={text.trim().length > 0}
+                  scriptText={text}
                   tagCount={emotionTagCount}
                   isTagView={isTagView}
                   onToggleTagView={() => setIsTagView((prev) => !prev)}
                   onStripTags={handleStripEmotionTags}
                   onInsertTag={handleInsertEmotionTag}
+                  customTags={customEmotionTags}
+                  onSaveCustomTag={(tag, hint) => {
+                    const norm = normalizeTagName(tag);
+                    if (!norm) return;
+                    setCustomEmotionTags((prev) =>
+                      prev.some((c) => c.tag === norm)
+                        ? prev
+                        : [{ tag: norm, hint: hint || 'Custom saved cue' }, ...prev]
+                    );
+                  }}
+                  onDeleteCustomTag={(tag) => {
+                    const norm = normalizeTagName(tag);
+                    setCustomEmotionTags((prev) => prev.filter((c) => c.tag !== norm));
+                  }}
                   directorNote={directorNote}
                   onDismissNote={() => setDirectorNote('')}
                   onUndoDirector={preEmotionDraft !== null ? handleUndoDirector : undefined}
