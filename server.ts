@@ -9,7 +9,10 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
-const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  (fs.existsSync(path.resolve(__dirname, 'dist')) &&
+    !fs.existsSync(path.resolve(__dirname, 'node_modules', 'vite')));
 const MAX_BODY_BYTES = 32 * 1024 * 1024; // 32 MB
 
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';

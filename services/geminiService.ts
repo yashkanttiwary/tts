@@ -185,7 +185,11 @@ async function postApiJson<T>(
   }
 
   if (!response.ok) {
-    const errMsg = data?.error || `Request failed with status ${response.status}`;
+    const errMsg =
+      data?.error ||
+      (response.status === 404
+        ? `API route ${path} returned 404 (backend server not running on this URL). Use the Dev preview or a deployed Cloud Run instance instead of a static Share preview.`
+        : `Request failed with status ${response.status}`);
     const err: any = new Error(errMsg);
     err.status = data?.status || response.status;
     throw err;
@@ -197,7 +201,8 @@ async function postApiJson<T>(
 export const checkServerGeminiStatus = async (): Promise<boolean> => {
   try {
     const res = await fetch("/api/gemini/status");
-    if (!res.ok) return false;
+    const contentType = res.headers.get("content-type") || "";
+    if (!res.ok || !contentType.includes("application/json")) return false;
     const data = await res.json();
     return Boolean(data?.serverConfigured);
   } catch {
