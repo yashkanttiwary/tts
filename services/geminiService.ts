@@ -353,6 +353,113 @@ export const detectSpeakers = async (
   }
 };
 
+export type EmotionIntensity = "subtle" | "balanced" | "expressive";
+
+export interface DirectEmotionsParams {
+  text: string;
+  characterStyle?: string;
+  characterLabel?: string;
+  voiceName?: string;
+  voiceStyle?: string;
+  language?: string;
+  intensity?: EmotionIntensity;
+  model?: string;
+}
+
+export interface DirectEmotionsResult {
+  directedScript: string;
+  characterRead: string;
+  tagCount: number;
+  modelUsed?: string;
+}
+
+export const directScriptEmotions = async (
+  params: DirectEmotionsParams,
+  keyOrProvider: KeyProvider,
+  signal?: AbortSignal
+): Promise<DirectEmotionsResult> => {
+  throwIfAborted(signal);
+  const pool = isKeyPoolController(keyOrProvider) ? keyOrProvider : null;
+  const poolSize = pool ? Math.max(1, pool.getPoolSize()) : 1;
+  const primaryModel = (params.model || DEFAULT_INTELLIGENCE_MODEL).trim();
+  const fallbackChain = Array.from(new Set([primaryModel, DEFAULT_INTELLIGENCE_MODEL]));
+
+  let modelIndex = 0;
+  let lastError: any;
+  const maxAttempts = Math.max(poolSize * fallbackChain.length, 2);
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    throwIfAborted(signal);
+    const activeModel = fallbackChain[modelIndex] || DEFAULT_INTELLIGENCE_MODEL;
+    const key = resolveKey(keyOrProvider, false, activeModel);
+
+    try {
+      const res = await postApiJson<DirectEmotionsResult>(
+        "/api/gemini/direct-emotions",
+        {
+          text: params.text,
+          characterStyle: params.characterStyle || "",
+          characterLabel: params.characterLabel || "",
+          voiceName: params.voiceName || "",
+          voiceStyle: params.voiceStyle || "",
+          language: params.language || "hinglish",
+          intensity: params.intensity || "balanced",
+          model: activeModel,
+        },
+        key,
+        signal
+      );
+      pool?.reportSuccess?.(key, activeModel);
+      return res;
+    } catch (err: any) {
+      if (signal?.aborted || err?.message === "Generation cancelled.") {
+        throw new Error("Generation cancelled.");
+      }
+      lastError = err;
+      const msg = String(err?.message || "");
+      const status = err?.status;
+
+      if (isModelUnsupportedError(err) && modelIndex < fallbackChain.length - 1) {
+        modelIndex++;
+        continue;
+      }
+
+      const invalidKey = isInvalidKeyError(status, msg);
+      const rateLimited =
+        status === 429 || status === 503 || msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
+
+      if ((invalidKey || rateLimited) && key) {
+        pool?.reportError?.(
+          key,
+          {
+            status,
+            message: msg,
+            retryAfterMs: parseRetryAfterMs(msg),
+            isDailyQuota: isDailyQuotaError(msg),
+            isInvalidKey: invalidKey,
+          },
+          activeModel
+        );
+
+        if (pool && poolSize > 1) {
+          const nextKey = resolveKey(keyOrProvider, true, activeModel);
+          if (nextKey && nextKey !== key) {
+            continue;
+          }
+        }
+        if (modelIndex < fallbackChain.length - 1) {
+          modelIndex++;
+          continue;
+        }
+      }
+
+      throw err;
+    }
+  }
+
+  throw new Error(lastError?.message || "Failed to insert emotion tags.");
+};
+
 export const extractTextFromImage = async (
   file: File,
   apiKeyOrProvider: string | ((peek?: boolean) => string),

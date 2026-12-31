@@ -34,6 +34,8 @@ import { VOICE_STYLE_CATEGORIES, VOICE_STYLE_PRESETS } from './data/voiceStyles'
 import {
   generateSpeechFromText,
   detectSpeakers,
+  directScriptEmotions,
+  EmotionIntensity,
   SpeakerSegment,
   DEFAULT_TTS_MODEL,
   DEFAULT_INTELLIGENCE_MODEL,
@@ -45,8 +47,11 @@ import {
   isInvalidKeyError,
   parseRetryAfterMs,
 } from './services/geminiService';
+import { countEmotionTags, stripEmotionTags } from './data/emotionTags';
 import VoiceSelector from './components/VoiceSelector';
 import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
+import EmotionToolbar from './components/EmotionToolbar';
+import EmotionTagViewer from './components/EmotionTagViewer';
 import LanguageSelector from './components/LanguageSelector';
 import ApiKeyModal from './components/ApiKeyModal';
 import SettingsModal from './components/SettingsModal';
@@ -343,6 +348,14 @@ export default function App() {
   const [speakerVoiceMap, setSpeakerVoiceMap] = useState<Record<string, string>>({});
   const [speakersStaleNotice, setSpeakersStaleNotice] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
+
+  // Emotion Direction State
+  const [emotionIntensity, setEmotionIntensity] = useState<EmotionIntensity>('balanced');
+  const [isTaggingEmotions, setIsTaggingEmotions] = useState(false);
+  const [isTagView, setIsTagView] = useState(false);
+  const [directorNote, setDirectorNote] = useState('');
+  const [preEmotionDraft, setPreEmotionDraft] = useState<string | null>(null);
+  const savedSelectionRef = useRef<Range | null>(null);
 
   // History State
   const [scriptHistory, setScriptHistory] = useState<ScriptHistoryItem[]>(() => {
@@ -716,6 +729,166 @@ export default function App() {
   const handleUndoImport = () => {
     if (undoDraft !== null) {
       updateEditorText(undoDraft, true);
+    }
+  };
+
+  // --- EMOTION DIRECTION HANDLERS ---
+  const activeCharacterPreset = useMemo(() => {
+    const trimmed = instruction.trim();
+    if (!trimmed) return null;
+    return (
+      VOICE_STYLE_PRESETS.find((p) => p.prompt.trim() === trimmed) ||
+      userPrompts.find((p) => p.prompt.trim() === trimmed) ||
+      null
+    );
+  }, [instruction, userPrompts]);
+
+  const activeCharacterLabel = activeCharacterPreset?.label || (instruction.trim() ? 'Custom Style' : 'Default Narrator');
+
+  const saveEditorSelection = useCallback(() => {
+    const el = editorRef.current;
+    const sel = window.getSelection();
+    if (!el || !sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (el.contains(range.commonAncestorContainer)) {
+      savedSelectionRef.current = range.cloneRange();
+    }
+  }, []);
+
+  const handleInsertEmotionTag = useCallback(
+    (formattedTag: string) => {
+      if (!formattedTag) return;
+
+      // If user is currently in Tag Preview mode, append cleanly at end and switch to Edit mode
+      if (isTagView) {
+        const cur = text;
+        const spacer = cur.length > 0 && !/\s$/.test(cur) ? ' ' : '';
+        updateEditorText(`${cur}${spacer}${formattedTag} `, false);
+        return;
+      }
+
+      const el = editorRef.current;
+      if (!el) {
+        updateEditorText(`${text}${text.length > 0 && !/\s$/.test(text) ? ' ' : ''}${formattedTag} `, false);
+        return;
+      }
+
+      el.focus();
+      const sel = window.getSelection();
+      let range: Range | null = null;
+      if (savedSelectionRef.current && el.contains(savedSelectionRef.current.commonAncestorContainer)) {
+        range = savedSelectionRef.current.cloneRange();
+      } else if (sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        range = sel.getRangeAt(0).cloneRange();
+      }
+
+      if (range && sel) {
+        range.deleteContents();
+        const beforeNode = range.startContainer.textContent?.slice(0, range.startOffset) || '';
+        const needsLeadingSpace = beforeNode.length > 0 && !/\s$/.test(beforeNode);
+        const insertStr = `${needsLeadingSpace ? ' ' : ''}${formattedTag} `;
+        const textNode = document.createTextNode(insertStr);
+        range.insertNode(textNode);
+        range.setStartAfter(textNode);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        savedSelectionRef.current = range.cloneRange();
+      } else {
+        const cur = el.innerText;
+        const spacer = cur.length > 0 && !/\s$/.test(cur) ? ' ' : '';
+        el.innerText = `${cur}${spacer}${formattedTag} `;
+      }
+
+      handleInput();
+    },
+    [isTagView, text, updateEditorText]
+  );
+
+  const handleAutoTagEmotions = async () => {
+    const currentText = (editorRef.current?.innerText ?? text).trim();
+    if (!currentText) {
+      setError('Enter or import a script first before adding emotions.');
+      return;
+    }
+
+    if (apiKeysRef.current.length === 0 && !hasServerKey) {
+      setError('Connect a Google Gemini API key to auto-tag emotions.');
+      setIsApiModalOpen(true);
+      return;
+    }
+
+    setIsTaggingEmotions(true);
+    setError('');
+    setDirectorNote('');
+
+    try {
+      const voiceInfo = VOICES.find((v) => v.name === selectedVoice);
+      const poolController = createKeyPoolController(intelligenceModel);
+
+      const result = await directScriptEmotions(
+        {
+          text: currentText,
+          characterStyle: instruction.trim(),
+          characterLabel: activeCharacterLabel,
+          voiceName: selectedVoice,
+          voiceStyle: voiceInfo?.style || '',
+          language: selectedLanguage,
+          intensity: emotionIntensity,
+          model: intelligenceModel,
+        },
+        poolController
+      );
+
+      setPreEmotionDraft(currentText);
+      setUndoDraft(null);
+      updateEditorText(result.directedScript, false);
+      setIsTagView(result.tagCount > 0);
+      setDirectorNote(
+        `${result.characterRead} (${result.tagCount} ${result.tagCount === 1 ? 'cue' : 'cues'})`
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Failed to add emotion tags.');
+    } finally {
+      setIsTaggingEmotions(false);
+    }
+  };
+
+  const handleUndoDirector = () => {
+    if (preEmotionDraft !== null) {
+      updateEditorText(preEmotionDraft, false);
+      setPreEmotionDraft(null);
+      setDirectorNote('');
+      if (countEmotionTags(preEmotionDraft) === 0) {
+        setIsTagView(false);
+      }
+    }
+  };
+
+  const handleStripEmotionTags = () => {
+    const stripped = stripEmotionTags(text);
+    setUndoDraft(text);
+    setPreEmotionDraft(null);
+    setDirectorNote('');
+    setIsTagView(false);
+    updateEditorText(stripped, false);
+  };
+
+  const handleRemoveTagAt = (start: number, end: number) => {
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    let next = '';
+    if (/[ \t]$/.test(before) && /^[ \t]/.test(after)) {
+      next = `${before.slice(0, -1)}${after}`;
+    } else if (/^[\s]*[.,!?;:]/.test(after)) {
+      next = `${before.replace(/[ \t]+$/, '')}${after}`;
+    } else {
+      next = `${before}${after}`;
+    }
+    const cleaned = next.replace(/[ \t]{2,}/g, ' ');
+    updateEditorText(cleaned, false);
+    if (countEmotionTags(cleaned) === 0) {
+      setIsTagView(false);
     }
   };
 
@@ -1607,7 +1780,9 @@ export default function App() {
   const keyCount = apiKeys.length;
   const hasAnyApiAccess = keyCount > 0 || hasServerKey;
   const charCount = text.length;
-  const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const emotionTagCount = useMemo(() => countEmotionTags(text), [text]);
+  const spokenTextForStats = useMemo(() => stripEmotionTags(text), [text]);
+  const wordCount = spokenTextForStats.trim() ? spokenTextForStats.trim().split(/\s+/).length : 0;
   const estSeconds = Math.max(0, Math.round(wordCount / 2.4));
   const estMinutes = Math.floor(estSeconds / 60);
   const estRemSeconds = estSeconds % 60;
@@ -2009,6 +2184,25 @@ export default function App() {
                   </div>
                 )}
 
+                {/* Character-Aware Emotion Direction Toolbar */}
+                <EmotionToolbar
+                  intensity={emotionIntensity}
+                  onIntensityChange={setEmotionIntensity}
+                  onAutoTag={handleAutoTagEmotions}
+                  isTagging={isTaggingEmotions}
+                  hasText={text.trim().length > 0}
+                  tagCount={emotionTagCount}
+                  isTagView={isTagView}
+                  onToggleTagView={() => setIsTagView((prev) => !prev)}
+                  onStripTags={handleStripEmotionTags}
+                  onInsertTag={handleInsertEmotionTag}
+                  directorNote={directorNote}
+                  onDismissNote={() => setDirectorNote('')}
+                  onUndoDirector={preEmotionDraft !== null ? handleUndoDirector : undefined}
+                  activeCharacterLabel={activeCharacterLabel}
+                  disabled={isGenerating}
+                />
+
                 {/* Open Script Reading Sheet */}
                 <div className="flex-1 relative min-h-[260px] lg:min-h-[360px]">
                   <div
@@ -2019,10 +2213,26 @@ export default function App() {
                     contentEditable={!isGenerating}
                     onInput={handleInput}
                     onPaste={handlePaste}
+                    onBlur={saveEditorSelection}
+                    onKeyUp={saveEditorSelection}
+                    onMouseUp={saveEditorSelection}
                     data-placeholder="Write or paste your script here..."
-                    className="rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] p-5 sm:p-7 text-base leading-[1.7] text-slate-900 dark:text-slate-100 focus:outline-none custom-scrollbar"
+                    className={`rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] p-5 sm:p-7 text-base leading-[1.7] text-slate-900 dark:text-slate-100 focus:outline-none custom-scrollbar ${
+                      isTagView && emotionTagCount > 0 ? 'hidden' : ''
+                    }`}
                     suppressContentEditableWarning={true}
                   />
+
+                  {isTagView && emotionTagCount > 0 && (
+                    <EmotionTagViewer
+                      text={text}
+                      onRemoveTagAt={handleRemoveTagAt}
+                      onSwitchToEdit={() => {
+                        setIsTagView(false);
+                        setTimeout(() => editorRef.current?.focus(), 0);
+                      }}
+                    />
+                  )}
 
                   {isGenerating && (
                     <div className="absolute inset-0 bg-slate-100/80 dark:bg-[#06080E]/80 backdrop-blur-[1px] z-20 flex items-center justify-center p-6 pointer-events-none">
@@ -2042,10 +2252,18 @@ export default function App() {
 
                 {/* Live Script Telemetry Bar */}
                 <div className="px-5 sm:px-7 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>{wordCount.toLocaleString()} words</span>
                     <span aria-hidden="true">·</span>
                     <span>Est. audio {estDurationLabel}</span>
+                    {emotionTagCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-blue-700 dark:text-cyan-400 font-semibold">
+                          {emotionTagCount} {emotionTagCount === 1 ? 'tag' : 'tags'}
+                        </span>
+                      </>
+                    )}
                     {charCount > 100000 && (
                       <>
                         <span aria-hidden="true">·</span>

@@ -1,4 +1,10 @@
 import { GoogleGenAI } from '@google/genai';
+import {
+  buildEmotionDirectorSystemPrompt,
+  compileEmotionScriptToTtsInput,
+  countBracketTags,
+  stripBracketTags,
+} from './emotionCompiler.mjs';
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024; // 32 MB
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';
@@ -328,6 +334,101 @@ ${text}
       return;
     }
 
+    if (pathname === '/api/gemini/direct-emotions') {
+      const rawText = typeof body?.text === 'string' ? body.text : '';
+      const cleanScript = stripBracketTags(rawText);
+      const characterStyle = typeof body?.characterStyle === 'string' ? body.characterStyle.trim() : '';
+      const characterLabel = typeof body?.characterLabel === 'string' ? body.characterLabel.trim() : '';
+      const voiceName = typeof body?.voiceName === 'string' ? body.voiceName.trim() : '';
+      const voiceStyle = typeof body?.voiceStyle === 'string' ? body.voiceStyle.trim() : '';
+      const language = typeof body?.language === 'string' ? body.language.trim() : 'hinglish';
+      const intensity = ['subtle', 'balanced', 'expressive'].includes(body?.intensity)
+        ? body.intensity
+        : 'balanced';
+      const targetModel =
+        (typeof body?.model === 'string' && body.model.trim()) || DEFAULT_INTELLIGENCE_MODEL;
+
+      if (!cleanScript.trim()) {
+        sendJson(res, 400, { error: 'Script text is required to direct emotions.' });
+        return;
+      }
+
+      const systemPrompt = buildEmotionDirectorSystemPrompt({
+        characterStyle,
+        characterLabel,
+        voiceName,
+        voiceStyle,
+        language,
+        intensity,
+      });
+
+      const schema = {
+        type: 'object',
+        properties: {
+          directedScript: {
+            type: 'string',
+            description: 'Exact original script with inline lowercase [emotion] tags inserted.',
+          },
+          characterRead: {
+            type: 'string',
+            description: 'One short sentence explaining the emotional arc chosen for this character.',
+          },
+        },
+        required: ['directedScript', 'characterRead'],
+      };
+
+      const thinkingCfg = getFastThinkingConfig(targetModel);
+      const interaction = await ai.interactions.create({
+        model: targetModel,
+        system_instruction: systemPrompt,
+        input: `<SCRIPT_TO_DIRECT>\n${cleanScript}\n</SCRIPT_TO_DIRECT>`,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema,
+        },
+        ...(thinkingCfg ? { generation_config: thinkingCfg } : {}),
+        store: false,
+      });
+
+      const rawJsonText = extractInteractionText(interaction);
+      if (!rawJsonText) {
+        sendJson(res, 502, { error: 'No directed script returned from Gemini.' });
+        return;
+      }
+
+      let parsed;
+      try {
+        parsed = JSON.parse(rawJsonText);
+      } catch {
+        const fenced = rawJsonText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        parsed = JSON.parse(fenced);
+      }
+
+      const directedScript =
+        typeof parsed?.directedScript === 'string' ? parsed.directedScript.trim() : '';
+      const characterRead =
+        typeof parsed?.characterRead === 'string' ? parsed.characterRead.trim() : '';
+
+      if (!directedScript || !stripBracketTags(directedScript).trim()) {
+        sendJson(res, 502, { error: 'Gemini returned an empty directed script. Try again.' });
+        return;
+      }
+
+      // Guard against echoed wrapper tags if a model ever includes them
+      const sanitizedScript = directedScript
+        .replace(/<\/?SCRIPT_TO_DIRECT>/gi, '')
+        .trim();
+
+      sendJson(res, 200, {
+        directedScript: sanitizedScript,
+        characterRead: characterRead || 'Emotion cues applied for your active character style.',
+        tagCount: countBracketTags(sanitizedScript),
+        modelUsed: targetModel,
+      });
+      return;
+    }
+
     if (pathname === '/api/gemini/ocr') {
       const base64Data = typeof body?.base64Data === 'string' ? body.base64Data : '';
       const mimeType = typeof body?.mimeType === 'string' ? body.mimeType : 'image/png';
@@ -389,24 +490,15 @@ ${text}
         return;
       }
 
+      const compiled = compileEmotionScriptToTtsInput(spokenText, styleInstruction);
+      if (compiled.inputBlocks.length === 0) {
+        sendJson(res, 400, { error: 'Text to speak is required.' });
+        return;
+      }
+
       const interaction = await ai.interactions.create({
         model: targetModel,
-        input: [
-          {
-            type: 'text',
-            text: spokenText,
-            ...(styleInstruction
-              ? {
-                  annotations: [
-                    {
-                      type: 'speech_metadata',
-                      style: styleInstruction,
-                    },
-                  ],
-                }
-              : {}),
-          },
-        ],
+        input: compiled.inputBlocks,
         response_format: {
           type: 'audio',
         },

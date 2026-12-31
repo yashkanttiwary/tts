@@ -110,6 +110,14 @@ function splitTextIdeally(text, maxLength) {
       splitIndex = maxLength;
     }
 
+    // Never split inside an inline [emotion] tag
+    const candidatePrefix = currentText.slice(0, splitIndex);
+    const lastOpenBracket = candidatePrefix.lastIndexOf('[');
+    const lastCloseBracket = candidatePrefix.lastIndexOf(']');
+    if (lastOpenBracket > lastCloseBracket && lastOpenBracket > 0) {
+      splitIndex = lastOpenBracket;
+    }
+
     const piece = currentText.substring(0, splitIndex).trim();
     if (piece.length > 0) {
       chunks.push(piece);
