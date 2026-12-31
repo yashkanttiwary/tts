@@ -228,7 +228,7 @@ export default function DocumentScannerModal({
         const useCloudVision = hasKeys && !preferOfflineOcr;
         if (useCloudVision) {
           setOcrProgress({
-            status: `Reading image with Google Vision (${intelligenceModel || 'gemini-helium'})...`,
+            status: `Reading image with Google Vision (${intelligenceModel || 'gemini-3.5-flash-lite'})...`,
             progress: 100,
           });
           fullText = await extractTextFromImage(
@@ -292,32 +292,32 @@ export default function DocumentScannerModal({
   const getFileIcon = () => {
     switch (fileCategory) {
       case 'image':
-        return <ImageIcon className="w-7 h-7 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />;
+        return <ImageIcon className="w-7 h-7 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />;
       case 'pdf':
-        return <FileCheck className="w-7 h-7 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />;
+        return <FileCheck className="w-7 h-7 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />;
       case 'docx':
       case 'text':
       default:
-        return <FileType className="w-7 h-7 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />;
+        return <FileType className="w-7 h-7 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />;
     }
   };
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-modal-title"
     >
       <div
-        className="bg-white dark:bg-zinc-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800"
+        className="bg-white dark:bg-[#0D121C] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16]">
           <div className="flex items-center gap-2.5">
-            <FileText className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-            <h3 id="import-modal-title" className="font-semibold text-zinc-900 dark:text-zinc-100">
+            <FileText className="w-5 h-5 text-blue-700 dark:text-cyan-400" />
+            <h3 id="import-modal-title" className="font-semibold text-slate-900 dark:text-white">
               Import Document
             </h3>
           </div>
@@ -325,7 +325,7 @@ export default function DocumentScannerModal({
             type="button"
             onClick={handleClose}
             aria-label="Close import dialog"
-            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-zinc-200/70 dark:hover:bg-zinc-800 rounded-lg transition-colors text-zinc-500 dark:text-zinc-400"
+            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-500 dark:text-slate-400"
           >
             <X className="w-5 h-5" />
           </button>
@@ -350,19 +350,19 @@ export default function DocumentScannerModal({
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all group text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+              className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all group text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-cyan-400 ${
                 isDragging
-                  ? 'border-orange-500 bg-orange-50/70 dark:bg-orange-950/20'
-                  : 'border-zinc-200 dark:border-zinc-800 hover:border-orange-400 dark:hover:border-orange-500 hover:bg-orange-50/40 dark:hover:bg-orange-950/10'
+                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/70 dark:bg-cyan-950/20'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-cyan-400 hover:bg-blue-50/40 dark:hover:bg-cyan-950/10'
               }`}
             >
-              <div className="w-12 h-12 bg-orange-100 dark:bg-orange-950/50 rounded-full flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                <Upload className="w-6 h-6 text-orange-600 dark:text-orange-400" />
+              <div className="w-12 h-12 bg-blue-100 dark:bg-cyan-950/50 rounded-full flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <Upload className="w-6 h-6 text-blue-700 dark:text-cyan-400" />
               </div>
-              <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100 mb-1">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
                 Click or drag a file here
               </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 PDF, DOCX, TXT, MD, or Images (OCR)
               </p>
               <input
@@ -375,13 +375,13 @@ export default function DocumentScannerModal({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-start gap-3.5 p-4 bg-orange-50/70 dark:bg-orange-950/25 rounded-xl border border-orange-200/80 dark:border-orange-900/50">
+              <div className="flex items-start gap-3.5 p-4 bg-blue-50/70 dark:bg-cyan-950/25 rounded-xl border border-blue-200/80 dark:border-cyan-900/50">
                 {getFileIcon()}
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate" title={file.name}>
+                  <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate" title={file.name}>
                     {file.name}
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
                     {fileCategory === 'pdf'
                       ? `${numPages} ${numPages === 1 ? 'page' : 'pages'}`
                       : `${fileCategory.toUpperCase()} · ${(file.size / 1024).toFixed(1)} KB`}
@@ -391,18 +391,18 @@ export default function DocumentScannerModal({
                   type="button"
                   onClick={resetModalState}
                   disabled={isExtracting}
-                  className="text-xs font-semibold text-zinc-500 hover:text-red-500 px-2 py-1 rounded transition-colors disabled:opacity-40"
+                  className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 px-2.5 py-1.5 min-h-[36px] rounded transition-colors disabled:opacity-40"
                 >
                   Change
                 </button>
               </div>
 
               {fileCategory === 'pdf' && numPages > 0 && (
-                <div className="bg-zinc-50 dark:bg-zinc-950/60 p-4 rounded-xl space-y-3 border border-zinc-200 dark:border-zinc-800">
-                  <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">Page range</p>
+                <div className="bg-slate-50 dark:bg-[#070A11] p-4 rounded-xl space-y-3 border border-slate-200 dark:border-slate-800">
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Page range</p>
                   <div className="flex items-center gap-4">
                     <div className="flex-1">
-                      <label htmlFor="pdf-start-page" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                      <label htmlFor="pdf-start-page" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                         From page
                       </label>
                       <input
@@ -413,11 +413,11 @@ export default function DocumentScannerModal({
                         value={startPageInput}
                         onChange={(e) => setStartPageInput(e.target.value)}
                         onBlur={() => clampPageInput('start')}
-                        className="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-sm font-mono tabular-nums text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                        className="w-full px-3 py-2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 dark:focus:ring-cyan-400"
                       />
                     </div>
                     <div className="flex-1">
-                      <label htmlFor="pdf-end-page" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                      <label htmlFor="pdf-end-page" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                         To page
                       </label>
                       <input
@@ -428,7 +428,7 @@ export default function DocumentScannerModal({
                         value={endPageInput}
                         onChange={(e) => setEndPageInput(e.target.value)}
                         onBlur={() => clampPageInput('end')}
-                        className="w-full px-3 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-sm font-mono tabular-nums text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                        className="w-full px-3 py-2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 dark:focus:ring-cyan-400"
                       />
                     </div>
                   </div>
@@ -436,9 +436,9 @@ export default function DocumentScannerModal({
               )}
 
               {fileCategory === 'image' && (
-                <div className="bg-zinc-50 dark:bg-zinc-950/60 p-3.5 rounded-xl space-y-2.5 border border-zinc-200 dark:border-zinc-800 text-xs">
-                  <div className="flex items-start gap-2 text-zinc-600 dark:text-zinc-300">
-                    <ShieldAlert className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 mt-0.5" />
+                <div className="bg-slate-50 dark:bg-[#070A11] p-3.5 rounded-xl space-y-2.5 border border-slate-200 dark:border-slate-800 text-xs">
+                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
+                    <ShieldAlert className="w-4 h-4 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />
                     <p>
                       {hasKeys && !preferOfflineOcr
                         ? 'Image will be processed by Google Gemini Vision OCR for accurate text extraction.'
@@ -446,12 +446,12 @@ export default function DocumentScannerModal({
                     </p>
                   </div>
                   {hasKeys && (
-                    <label className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 cursor-pointer pt-1">
+                    <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
                       <input
                         type="checkbox"
                         checked={preferOfflineOcr}
                         onChange={(e) => setPreferOfflineOcr(e.target.checked)}
-                        className="rounded border-zinc-300 text-orange-600 focus:ring-orange-500"
+                        className="rounded border-slate-300 text-blue-700 dark:text-cyan-500 focus:ring-blue-600 dark:focus:ring-cyan-400"
                       />
                       <span>Keep image on device (use offline OCR instead)</span>
                     </label>
@@ -460,19 +460,19 @@ export default function DocumentScannerModal({
               )}
 
               {fileCategory === 'image' && ocrProgress && (
-                <div className="bg-zinc-50 dark:bg-zinc-950/60 p-4 rounded-xl space-y-2 border border-zinc-200 dark:border-zinc-800">
+                <div className="bg-slate-50 dark:bg-[#070A11] p-4 rounded-xl space-y-2 border border-slate-200 dark:border-slate-800">
                   <div className="flex justify-between items-center text-xs">
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">{ocrProgress.status}</span>
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{ocrProgress.status}</span>
                     {ocrProgress.progress > 0 && (
-                      <span className="font-mono font-semibold tabular-nums text-orange-600 dark:text-orange-400">
+                      <span className="font-mono font-semibold tabular-nums text-blue-700 dark:text-cyan-400">
                         {ocrProgress.progress}%
                       </span>
                     )}
                   </div>
                   {ocrProgress.progress > 0 && (
-                    <div className="w-full bg-zinc-200 dark:bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+                    <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
                       <div
-                        className="bg-orange-600 h-1.5 rounded-full transition-all duration-300"
+                        className="bg-blue-700 dark:bg-cyan-400 h-1.5 rounded-full transition-all duration-300"
                         style={{ width: `${ocrProgress.progress}%` }}
                       />
                     </div>
@@ -489,10 +489,10 @@ export default function DocumentScannerModal({
                     <button
                       type="button"
                       onClick={() => setImportMode('replace')}
-                      className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                      className={`py-2 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors ${
                         importMode === 'replace'
-                          ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
-                          : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
+                          ? 'bg-blue-700 dark:bg-cyan-500 text-white dark:text-slate-950 border-blue-700 dark:border-cyan-500'
+                          : 'bg-white dark:bg-[#0D121C] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
                       }`}
                     >
                       Replace Draft
@@ -500,10 +500,10 @@ export default function DocumentScannerModal({
                     <button
                       type="button"
                       onClick={() => setImportMode('append')}
-                      className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                      className={`py-2 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors ${
                         importMode === 'append'
-                          ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
-                          : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
+                          ? 'bg-blue-700 dark:bg-cyan-500 text-white dark:text-slate-950 border-blue-700 dark:border-cyan-500'
+                          : 'bg-white dark:bg-[#0D121C] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
                       }`}
                     >
                       Append to End
@@ -521,11 +521,11 @@ export default function DocumentScannerModal({
           )}
         </div>
 
-        <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 flex justify-end gap-3">
+        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] flex justify-end gap-3">
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2.5 text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 rounded-lg transition-colors"
+            className="px-4 py-2.5 min-h-[40px] text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
           >
             {isExtracting ? 'Stop & Cancel' : 'Cancel'}
           </button>
@@ -533,7 +533,7 @@ export default function DocumentScannerModal({
             type="button"
             onClick={handleExtract}
             disabled={!file || isExtracting}
-            className="flex items-center gap-2 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 px-5 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm"
+            className="flex items-center gap-2 bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 px-5 py-2.5 min-h-[40px] rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm"
           >
             {isExtracting ? (
               <>

@@ -3,6 +3,7 @@ export interface VoiceOption {
   gender: 'Male' | 'Female' | 'Neutral';
   style: string;
   description: string;
+  sampleUrl?: string;
 }
 
 export interface PresetOption {
@@ -10,14 +11,16 @@ export interface PresetOption {
   prompt: string;
 }
 
+export type GoogleModelCategory = 'tts' | 'intelligence';
+
 export interface GoogleModelOption {
   id: string;
   name: string;
   shortLabel: string;
-  category: 'tts' | 'intelligence';
+  category: GoogleModelCategory;
   badge: string;
   description: string;
-  apiMode: 'interactions' | 'generateContent';
+  apiMode: 'interactions' | 'standard';
   requiresPaid?: boolean;
 }
 
@@ -25,17 +28,7 @@ export interface DiscoveredGoogleModel {
   id: string;
   displayName: string;
   description: string;
-  category: 'tts' | 'intelligence';
-}
-
-export interface GenerationConfig {
-  text: string;
-  instruction: string;
-  voice: string;
-  language: string;
-  previousContext?: string;
-  model?: string;
-  allowFallback?: boolean;
+  category: GoogleModelCategory;
 }
 
 export interface ScriptHistoryItem {
@@ -57,10 +50,19 @@ export interface SegmentSummary {
   modelUsed?: string;
 }
 
+export interface GenerationConfig {
+  text: string;
+  instruction: string;
+  voice: string;
+  language: string;
+  previousContext?: string;
+  model?: string;
+  allowFallback?: boolean;
+}
+
 export enum TTSStatus {
   IDLE = 'IDLE',
   GENERATING = 'GENERATING',
-  PAUSED = 'PAUSED',
   SUCCESS = 'SUCCESS',
-  ERROR = 'ERROR'
+  ERROR = 'ERROR',
 }

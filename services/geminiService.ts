@@ -178,17 +178,22 @@ async function postApiJson<T>(
   }
 
   let data: any = null;
+  let rawText = "";
   try {
-    data = await response.json();
+    rawText = await response.text();
+    data = rawText ? JSON.parse(rawText) : null;
   } catch {
-    // Non-JSON server error
+    // Non-JSON server response
   }
 
   if (!response.ok) {
+    const snippet = !data && rawText ? rawText.replace(/<[^>]+>/g, " ").trim().slice(0, 180) : "";
     const errMsg =
       data?.error ||
       (response.status === 404
         ? `API route ${path} returned 404 (backend API route not deployed on this URL). If deploying on Vercel, redeploy with the /api serverless functions included; in AI Studio, use the Dev preview or Cloud Run.`
+        : snippet
+        ? `Server error (${response.status}): ${snippet}`
         : `Request failed with status ${response.status}`);
     const err: any = new Error(errMsg);
     err.status = data?.status || response.status;
@@ -477,6 +482,7 @@ export const generateSpeechFromText = async (
         error?.status === 401 ||
         error?.status === 403 ||
         error?.status === 404 ||
+        error?.status === 422 ||
         (typeof error?.message === "string" &&
           (error.message.includes("400") ||
             error.message.includes("401") ||
@@ -487,7 +493,8 @@ export const generateSpeechFromText = async (
         break;
       }
 
-      if (attempt < MAX_RETRIES) {
+      const maxRetriesForErr = error?.status === 500 ? 2 : MAX_RETRIES;
+      if (attempt < maxRetriesForErr) {
         const backoff = 1000 * Math.pow(2, attempt);
         onStatusUpdate?.(`Connection glitch. Retrying in ${backoff / 1000}s...`);
         await abortableDelay(backoff, signal);

@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleGeminiApiRequest } from './lib/geminiApi.ts';
+import { handleGeminiApiRequest } from './api/_lib/geminiApi.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,7 +88,7 @@ async function startServer() {
   });
 
   server.listen(PORT, HOST, () => {
-    console.log(`Gemini Voice Studio server listening on http://${HOST}:${PORT}`);
+    console.log(`Tiwary Voice Studio server listening on http://${HOST}:${PORT}`);
   });
 }
 

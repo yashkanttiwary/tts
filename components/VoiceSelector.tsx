@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { VoiceOption } from '../types';
 import { Play, Square, Loader2, AlertCircle } from 'lucide-react';
 
@@ -8,6 +8,8 @@ interface VoiceSelectorProps {
   onSelect: (voiceName: string) => void;
   disabled?: boolean;
   onPlayPreview: (voiceName: string) => Promise<string>;
+  onAuditionStart?: () => void;
+  stopSignal?: number;
 }
 
 const VoiceSelector: React.FC<VoiceSelectorProps> = ({
@@ -16,7 +18,10 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   onSelect,
   disabled,
   onPlayPreview,
+  onAuditionStart,
+  stopSignal = 0,
 }) => {
+  const [genderFilter, setGenderFilter] = useState<'all' | 'Female' | 'Male'>('all');
   const [playingVoice, setPlayingVoice] = useState<string | null>(null);
   const [loadingVoice, setLoadingVoice] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string>('');
@@ -34,12 +39,27 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
     };
     return () => {
       audio.pause();
-      if (activeObjectUrlRef.current) {
+      if (activeObjectUrlRef.current && activeObjectUrlRef.current.startsWith('blob:')) {
         URL.revokeObjectURL(activeObjectUrlRef.current);
       }
       audioRef.current = null;
     };
   }, []);
+
+  // External stop trigger (e.g., when generation or finished playback starts)
+  useEffect(() => {
+    if (stopSignal > 0 && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      setPlayingVoice(null);
+      setLoadingVoice(null);
+    }
+  }, [stopSignal]);
+
+  const filteredVoices = useMemo(() => {
+    if (genderFilter === 'all') return voices;
+    return voices.filter((v) => v.gender === genderFilter);
+  }, [voices, genderFilter]);
 
   const handlePlayToggle = async (e: React.MouseEvent, voiceName: string) => {
     e.stopPropagation();
@@ -52,6 +72,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
     }
 
     try {
+      onAuditionStart?.();
       if (audioRef.current) {
         audioRef.current.pause();
       }
@@ -59,7 +80,11 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       setLoadingVoice(voiceName);
 
       const url = await onPlayPreview(voiceName);
-      if (activeObjectUrlRef.current && activeObjectUrlRef.current !== url) {
+      if (
+        activeObjectUrlRef.current &&
+        activeObjectUrlRef.current !== url &&
+        activeObjectUrlRef.current.startsWith('blob:')
+      ) {
         URL.revokeObjectURL(activeObjectUrlRef.current);
       }
       activeObjectUrlRef.current = url;
@@ -79,11 +104,34 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
-          Voice Talent
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono">
+          Voice Talent ({voices.length})
         </span>
-        <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Audition sample</span>
+
+        <div
+          className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-800"
+          role="group"
+          aria-label="Filter voices by gender"
+        >
+          {(['all', 'Female', 'Male'] as const).map((tab) => {
+            const active = genderFilter === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setGenderFilter(tab)}
+                className={`px-2 py-1 min-h-[32px] sm:min-h-[28px] rounded-md text-[11px] font-bold transition-colors ${
+                  active
+                    ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-cyan-300 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tab === 'all' ? 'All' : tab}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {previewError && (
@@ -94,11 +142,11 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       )}
 
       <div
-        className="divide-y divide-zinc-200/80 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden bg-white dark:bg-zinc-900/60"
+        className="max-h-[296px] overflow-y-auto custom-scrollbar divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-[#090D16]"
         role="radiogroup"
         aria-label="Voice Persona"
       >
-        {voices.map((voice) => {
+        {filteredVoices.map((voice) => {
           const isSelected = selectedVoice === voice.name;
           const isPlaying = playingVoice === voice.name;
           const isLoading = loadingVoice === voice.name;
@@ -108,14 +156,14 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
               key={voice.name}
               className={`relative flex items-center justify-between gap-2 px-3 py-2 transition-colors ${
                 isSelected
-                  ? 'bg-orange-50/70 dark:bg-orange-950/20'
-                  : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                  ? 'bg-blue-50/80 dark:bg-cyan-950/30'
+                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
               } ${disabled ? 'opacity-60' : ''}`}
             >
               {isSelected && (
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-orange-600 dark:bg-orange-500"
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-blue-600 dark:bg-cyan-400"
                 />
               )}
 
@@ -125,33 +173,38 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 aria-checked={isSelected}
                 disabled={disabled}
                 onClick={() => onSelect(voice.name)}
-                className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left py-1 pl-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:cursor-not-allowed"
+                className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left py-1 pl-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed"
               >
                 <span
                   aria-hidden="true"
-                  className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
+                  className={`w-2 h-2 rounded-full shrink-0 transition-all ${
                     isSelected
-                      ? 'bg-orange-600 dark:bg-orange-500'
-                      : 'bg-zinc-300 dark:bg-zinc-700'
+                      ? 'bg-blue-600 dark:bg-cyan-400 dark:shadow-[0_0_8px_rgba(34,211,238,0.8)]'
+                      : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 />
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex items-center gap-2">
                     <span
                       className={`text-sm font-bold truncate ${
                         isSelected
-                          ? 'text-zinc-950 dark:text-white'
-                          : 'text-zinc-800 dark:text-zinc-200'
+                          ? 'text-slate-950 dark:text-white'
+                          : 'text-slate-800 dark:text-slate-200'
                       }`}
                     >
                       {voice.name}
                     </span>
-                    <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 shrink-0">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 shrink-0">
                       {voice.gender}
                     </span>
+                    {voice.sampleUrl && (
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wide text-blue-700 dark:text-cyan-400 shrink-0">
+                        Instant
+                      </span>
+                    )}
                   </div>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
                     {voice.style}
                   </p>
                 </div>
@@ -163,11 +216,17 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 disabled={disabled || (loadingVoice !== null && !isLoading)}
                 aria-label={isPlaying ? `Stop ${voice.name} preview` : `Preview ${voice.name} voice`}
                 aria-pressed={isPlaying}
-                title={isPlaying ? `Stop ${voice.name} sample` : `Audition ${voice.name}`}
-                className={`w-10 h-10 rounded-lg shrink-0 flex items-center justify-center border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 disabled:opacity-40 disabled:cursor-not-allowed ${
+                title={
+                  isPlaying
+                    ? `Stop ${voice.name} sample`
+                    : voice.sampleUrl
+                    ? `Instant studio sample (${voice.name})`
+                    : `Audition ${voice.name}`
+                }
+                className={`w-10 h-10 rounded-lg shrink-0 flex items-center justify-center border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed ${
                   isPlaying || isLoading
-                    ? 'bg-orange-700 border-orange-700 text-white'
-                    : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-orange-600 hover:text-orange-700 dark:hover:text-orange-400'
+                    ? 'bg-blue-700 dark:bg-cyan-500 border-blue-700 dark:border-cyan-500 text-white dark:text-slate-950'
+                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300'
                 }`}
               >
                 {isLoading ? (

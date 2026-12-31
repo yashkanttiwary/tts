@@ -74,11 +74,83 @@ const STORAGE_KEYS = {
 };
 
 const VOICES: VoiceOption[] = [
-  { name: 'Puck', gender: 'Male', style: 'Upbeat & Playful', description: 'Great for storytelling and lively content.' },
-  { name: 'Kore', gender: 'Female', style: 'Firm & Clear', description: 'Excellent for educational and instructional content.' },
-  { name: 'Charon', gender: 'Male', style: 'Deep & Authoritative', description: 'Perfect for news, announcements, and serious topics.' },
-  { name: 'Fenrir', gender: 'Male', style: 'Fast & Energetic', description: 'Ideal for gaming, hype, and high-energy narration.' },
-  { name: 'Zephyr', gender: 'Neutral', style: 'Warm & Breezy', description: 'Good for podcasts, blogs, and casual conversation.' },
+  {
+    name: 'Puck',
+    gender: 'Male',
+    style: 'Upbeat & Playful',
+    description: 'Great for storytelling and lively content.',
+    sampleUrl: '/samples/voices/Puck.wav',
+  },
+  {
+    name: 'Kore',
+    gender: 'Female',
+    style: 'Firm & Clear',
+    description: 'Excellent for educational and instructional content.',
+    sampleUrl: '/samples/voices/Kore.wav',
+  },
+  {
+    name: 'Charon',
+    gender: 'Male',
+    style: 'Deep & Authoritative',
+    description: 'Perfect for news, announcements, and serious topics.',
+    sampleUrl: '/samples/voices/Charon.wav',
+  },
+  {
+    name: 'Fenrir',
+    gender: 'Male',
+    style: 'Fast & Energetic',
+    description: 'Ideal for gaming, hype, and high-energy narration.',
+    sampleUrl: '/samples/voices/Fenrir.wav',
+  },
+  {
+    name: 'Zephyr',
+    gender: 'Female',
+    style: 'Warm & Bright',
+    description: 'Good for podcasts, blogs, and casual conversation.',
+    sampleUrl: '/samples/voices/Zephyr.wav',
+  },
+  {
+    name: 'Aoede',
+    gender: 'Female',
+    style: 'Breezy & Poetic',
+    description: 'Smooth, articulate flow for audiobooks and essays.',
+  },
+  {
+    name: 'Leda',
+    gender: 'Female',
+    style: 'Youthful & Crisp',
+    description: 'Fresh, upbeat delivery for explainers and promos.',
+  },
+  {
+    name: 'Orus',
+    gender: 'Male',
+    style: 'Steady & Documentary',
+    description: 'Composed, grounded baritone for documentaries.',
+  },
+  {
+    name: 'Sulafat',
+    gender: 'Female',
+    style: 'Warm & Conversational',
+    description: 'Approachable host tone for interviews and guides.',
+  },
+  {
+    name: 'Gacrux',
+    gender: 'Female',
+    style: 'Mature & Confident',
+    description: 'Authoritative yet relaxed narrator presence.',
+  },
+  {
+    name: 'Enceladus',
+    gender: 'Male',
+    style: 'Soft & Breathful',
+    description: 'Gentle, intimate delivery for calm narration.',
+  },
+  {
+    name: 'Achernar',
+    gender: 'Female',
+    style: 'Soft & Expressive',
+    description: 'Polished studio voice with natural pacing.',
+  },
 ];
 
 const PRESETS: PresetOption[] = [
@@ -92,14 +164,18 @@ const PRESETS: PresetOption[] = [
     prompt:
       'Smart, relatable tech reviewer giving honest buying advice—crisp, engaging, and conversational. Speaks with natural curiosity and clarity, shifting smoothly from helpful tips to a warm, confident recommendation at the end without sounding overly salesy.',
   },
-  { label: 'Storyteller', prompt: 'Read this slowly and dramatically, emphasizing the emotions:' },
+  {
+    label: 'Storyteller',
+    prompt:
+      'Dynamic storyteller that mirrors the mood of the text—naturally adjusting speed, tone, and emotional weight to match each beat, whether quiet and slow or sharp and energetic.',
+  },
   { label: 'News Anchor', prompt: 'Read this in a professional, neutral, and fast-paced broadcast tone:' },
   { label: 'Excited', prompt: 'Say this with extreme excitement and high energy, almost shouting with joy:' },
   { label: 'Whisper', prompt: 'Whisper this very quietly, intimately, and secretively:' },
 ];
 
 const DEFAULT_TEXT =
-  'Welcome to Gemini Voice Studio. Type, paste, or import a document to turn any script into natural speech.\n\nChoose English, Hindi, or Hinglish from the language panel, preview each voice, or turn on Multi-Speaker Casting for dialogue.';
+  'Welcome to Tiwary Voice Studio. Type, paste, or import a document to turn any script into natural speech.\n\nChoose English, Hindi, or Hinglish from the language panel, preview each voice, or turn on Multi-Speaker Casting for dialogue.';
 
 const DIALOGUE_SAMPLE =
   'Narrator: Late evening at the studio, the rain tapped steadily against the glass.\nMaya: Did you finish converting the whole chapter?\nRohan: Almost! I split the long script into segments and assigned a different voice to each of us.\nMaya: Nice—let us listen to the full track in the background.';
@@ -132,9 +208,9 @@ export default function App() {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.DARK);
       if (saved !== null) return saved === 'true';
-      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -292,6 +368,7 @@ export default function App() {
   });
 
   const [isPreviewPaused, setIsPreviewPaused] = useState(false);
+  const [stopPreviewToken, setStopPreviewToken] = useState(0);
 
   // Valid silent WAV URL for background playback keep-alive
   const [silentWavUrl, setSilentWavUrl] = useState<string>('');
@@ -301,6 +378,7 @@ export default function App() {
   const silentAudioRef = useRef<HTMLAudioElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const activeAudioSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextAudioStartTimeRef = useRef<number>(0);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -455,13 +533,34 @@ export default function App() {
     };
   }, [segmentSummaries]);
 
+  const stopLiveMonitorAudio = useCallback(() => {
+    activeAudioSourcesRef.current.forEach((src) => {
+      try {
+        src.stop();
+      } catch {
+        // ignore already-stopped nodes
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+    });
+    activeAudioSourcesRef.current.clear();
+    nextAudioStartTimeRef.current = 0;
+    analyserRef.current = null;
+    setIsPreviewPaused(false);
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(() => {});
-      }
+      stopLiveMonitorAudio();
     };
-  }, []);
+  }, [stopLiveMonitorAudio]);
 
   // Sync editor content on initial mount
   useEffect(() => {
@@ -702,7 +801,7 @@ export default function App() {
     if (audioUrl && status === TTSStatus.SUCCESS) {
       const link = document.createElement('a');
       link.href = audioUrl;
-      link.download = `gemini-speech-${Date.now()}.wav`;
+      link.download = `tiwary-speech-${Date.now()}.wav`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -718,7 +817,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `gemini-speech-partial-${processedChunks}-segments.wav`;
+      link.download = `tiwary-speech-partial-${processedChunks}-segments.wav`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -728,8 +827,27 @@ export default function App() {
     }
   };
 
-  // --- VOICE PREVIEW LOGIC ---
+  // --- VOICE PREVIEW LOGIC (Static Repo WAV first -> LocalStorage -> Live Gemini fallback) ---
   const handleVoicePreview = async (voiceName: string): Promise<string> => {
+    const voiceData = VOICES.find((v) => v.name === voiceName);
+    const staticSampleUrl = voiceData?.sampleUrl || `/samples/voices/${encodeURIComponent(voiceName)}.wav`;
+
+    try {
+      const staticRes = await fetch(staticSampleUrl, { cache: 'force-cache' });
+      const contentType = (staticRes.headers.get('content-type') || '').toLowerCase();
+      if (staticRes.ok && (contentType.includes('audio') || contentType.includes('octet-stream'))) {
+        const buffer = await staticRes.arrayBuffer();
+        const header = new Uint8Array(buffer.slice(0, 4));
+        // Verify RIFF/WAVE magic bytes so Vite SPA index.html fallback is never mistaken for WAV
+        if (header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x46) {
+          const blob = new Blob([buffer], { type: 'audio/wav' });
+          return URL.createObjectURL(blob);
+        }
+      }
+    } catch {
+      // Fall through cleanly to cache or live Gemini synthesis
+    }
+
     const legacyCacheKey = `preview_sample_${ttsModel}_${voiceName}`;
     try {
       localStorage.removeItem(legacyCacheKey);
@@ -755,7 +873,6 @@ export default function App() {
       throw new Error('Connect an API key first to generate voice previews.');
     }
 
-    const voiceData = VOICES.find((v) => v.name === voiceName);
     const article = /^[aeiou]/i.test(voiceData?.style || '') ? 'an' : 'a';
     const sampleText = `Hello! I am ${voiceName}. I have ${article} ${voiceData?.style.toLowerCase()} voice.`;
 
@@ -801,19 +918,19 @@ export default function App() {
 
   // --- LIVE PREVIEW AUDIO CONTEXT ---
   const initAudioContext = () => {
+    stopLiveMonitorAudio();
     if (!livePreview) return;
     try {
-      if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-        audioContextRef.current = new AudioContextClass();
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      audioContextRef.current = new AudioContextClass();
 
-        analyserRef.current = audioContextRef.current.createAnalyser();
-        analyserRef.current.smoothingTimeConstant = 0.8;
-        analyserRef.current.fftSize = 256;
-        analyserRef.current.connect(audioContextRef.current.destination);
+      analyserRef.current = audioContextRef.current.createAnalyser();
+      analyserRef.current.smoothingTimeConstant = 0.8;
+      analyserRef.current.fftSize = 256;
+      analyserRef.current.connect(audioContextRef.current.destination);
 
-        nextAudioStartTimeRef.current = audioContextRef.current.currentTime;
-      } else if (audioContextRef.current.state === 'suspended') {
+      nextAudioStartTimeRef.current = audioContextRef.current.currentTime;
+      if (audioContextRef.current.state === 'suspended') {
         audioContextRef.current.resume().catch(() => {});
       }
       setIsPreviewPaused(false);
@@ -824,17 +941,29 @@ export default function App() {
 
   const playChunkLive = async (float32Data: Float32Array) => {
     if (!audioContextRef.current || !livePreview || !analyserRef.current) return;
+    if (statusRef.current !== TTSStatus.GENERATING) return;
     try {
       const ctx = audioContextRef.current;
       if (ctx.state === 'suspended' && !isPreviewPausedRef.current) {
         await ctx.resume().catch(() => {});
       }
+      if (statusRef.current !== TTSStatus.GENERATING || audioContextRef.current !== ctx) return;
+
       const buffer = ctx.createBuffer(1, float32Data.length, 24000);
       buffer.getChannelData(0).set(float32Data);
 
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(analyserRef.current);
+      activeAudioSourcesRef.current.add(source);
+      source.onended = () => {
+        activeAudioSourcesRef.current.delete(source);
+        try {
+          source.disconnect();
+        } catch {
+          // ignore
+        }
+      };
 
       const startTime = Math.max(ctx.currentTime, nextAudioStartTimeRef.current);
       source.start(startTime);
@@ -865,7 +994,7 @@ export default function App() {
     const titleSnippet = text.trim().split('\n')[0].slice(0, 60) || 'Generated Speech';
     navigator.mediaSession.metadata = new MediaMetadata({
       title: titleSnippet,
-      artist: 'Gemini Voice Studio',
+      artist: 'Tiwary Voice Studio',
       album: selectedVoice,
     });
     navigator.mediaSession.setActionHandler('play', () => {
@@ -967,10 +1096,7 @@ export default function App() {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
 
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {});
-      audioContextRef.current = null;
-    }
+    stopLiveMonitorAudio();
     stopSilentAudio();
     if ('mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'none';
@@ -980,7 +1106,7 @@ export default function App() {
     setCurrentSegmentPreview('');
     setActiveKeyIndex(null);
     activeKeyRef.current = null;
-  }, [stopSilentAudio]);
+  }, [stopLiveMonitorAudio, stopSilentAudio]);
 
   // --- MAIN GENERATE FLOW ---
   const handleGenerate = async () => {
@@ -999,6 +1125,14 @@ export default function App() {
       setError(`Script exceeds ${MAX_CHARS.toLocaleString()} characters. Please trim or split it first.`);
       return;
     }
+
+    // Stop any voice audition, finished player, or prior live monitor audio before starting
+    setStopPreviewToken((t) => t + 1);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    stopLiveMonitorAudio();
 
     // If Multi-Speaker mode is on and text was edited or speakers aren't detected yet, auto-detect now so stale text is never read
     let activeSegments = detectedSpeakers;
@@ -1035,7 +1169,7 @@ export default function App() {
       const titleSnippet = currentText.split('\n')[0].slice(0, 60) || 'Voice Studio Generation';
       navigator.mediaSession.metadata = new MediaMetadata({
         title: titleSnippet,
-        artist: 'Gemini Voice Studio',
+        artist: 'Tiwary Voice Studio',
       });
       navigator.mediaSession.playbackState = 'playing';
       navigator.mediaSession.setActionHandler('play', () => {
@@ -1206,19 +1340,21 @@ export default function App() {
       const blob = createWavBlobFromChunks(pcmChunksRef.current, 24000);
       const url = URL.createObjectURL(blob);
 
+      // Immediately cut off any queued Web Audio live monitor buffers before showing finished deck
+      stopLiveMonitorAudio();
+      stopSilentAudio();
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'none';
+      }
+
       setAudioUrl(url);
       setStatus(TTSStatus.SUCCESS);
       setProgressMessage('');
       setCurrentSegmentPreview('');
       setActiveKeyIndex(null);
       activeKeyRef.current = null;
-
-      // Stop silent keep-alive audio now that generation completed
-      stopSilentAudio();
-      if ('mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'none';
-      }
     } catch (err: any) {
+      stopLiveMonitorAudio();
       stopSilentAudio();
       if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'none';
@@ -1260,24 +1396,24 @@ export default function App() {
     <div className={isDarkMode ? 'dark' : ''}>
       <audio ref={silentAudioRef} id="background-audio" loop playsInline src={silentWavUrl || undefined} />
 
-      <div className="min-h-screen bg-[#F7F7F5] dark:bg-[#0C0D10] text-zinc-900 dark:text-zinc-100 transition-colors duration-200">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5">
+      <div className="min-h-screen studio-bench text-slate-900 dark:text-slate-100 transition-colors duration-200">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5">
           {/* Top Console Strip */}
-          <header className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-zinc-200 dark:border-zinc-800">
+          <header className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-200 dark:border-slate-800/90">
             <div className="flex items-center gap-3 min-w-0">
               <span
                 aria-hidden="true"
-                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors ${
+                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-all ${
                   isGenerating
-                    ? 'bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.8)]'
+                    ? 'bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)] animate-pulse'
                     : status === TTSStatus.SUCCESS
-                    ? 'bg-emerald-500'
-                    : 'bg-zinc-300 dark:bg-zinc-700'
+                    ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]'
+                    : 'bg-blue-600 dark:bg-cyan-400'
                 }`}
               />
-              <div className="min-w-0">
-                <h1 className="text-base sm:text-xl font-bold tracking-tight text-zinc-950 dark:text-white truncate">
-                  Gemini Voice Studio
+              <div className="min-w-0 flex items-center gap-2.5">
+                <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-950 dark:text-white truncate">
+                  Tiwary Voice Studio
                 </h1>
               </div>
             </div>
@@ -1288,10 +1424,10 @@ export default function App() {
                 onClick={() => setIsModelsOpen(true)}
                 aria-label="Choose Google AI models"
                 title={`Speech: ${ttsModel} · OCR: ${intelligenceModel}`}
-                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-800 dark:text-zinc-200 hover:border-orange-500/60 text-xs font-bold transition-colors whitespace-nowrap"
+                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400/70 text-xs font-bold transition-colors whitespace-nowrap"
               >
-                <Cpu className="w-4 h-4 text-orange-700 dark:text-orange-400" />
-                <span className="hidden sm:inline">{getModelShortLabel(ttsModel)}</span>
+                <Cpu className="w-4 h-4 text-blue-700 dark:text-cyan-400" />
+                <span className="hidden sm:inline font-mono">{getModelShortLabel(ttsModel)}</span>
               </button>
 
               <button
@@ -1299,7 +1435,7 @@ export default function App() {
                 onClick={() => setIsHistoryOpen(true)}
                 aria-label="Open recent scripts"
                 title="Recent Scripts"
-                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 text-xs font-bold transition-colors whitespace-nowrap"
+                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 text-xs font-bold transition-colors whitespace-nowrap"
               >
                 <History className="w-4 h-4" />
                 <span className="hidden md:inline">History</span>
@@ -1310,7 +1446,7 @@ export default function App() {
                 onClick={() => setIsSettingsOpen(true)}
                 aria-label="Settings and RPM limits"
                 title="Settings & Limits"
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -1321,7 +1457,7 @@ export default function App() {
                 className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold transition-colors whitespace-nowrap ${
                   hasAnyApiAccess
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white border-zinc-900 dark:border-zinc-100 text-white dark:text-zinc-900'
+                    : 'bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 border-blue-700 dark:border-cyan-500 text-white dark:text-slate-950'
                 }`}
               >
                 {keyCount > 0 ? (
@@ -1350,8 +1486,8 @@ export default function App() {
                 type="button"
                 onClick={() => setIsDarkMode(!isDarkMode)}
                 aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                title={isDarkMode ? 'Daylight studio' : 'Night booth'}
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                title={isDarkMode ? 'Daylight studio' : 'Obsidian booth'}
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
               >
                 {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -1361,7 +1497,7 @@ export default function App() {
                 onClick={() => setIsHelpOpen(true)}
                 aria-label="How this app works"
                 title="Studio guide"
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
               >
                 <HelpCircle className="w-4 h-4" />
               </button>
@@ -1371,16 +1507,23 @@ export default function App() {
           <main className="flex flex-col lg:grid lg:grid-cols-12 gap-5 lg:items-start">
             {/* Left Studio Margin Rail: Cast, Language & Multi-Speaker */}
             <aside className="lg:col-span-4 order-2 lg:order-1">
-              <div className="bg-white dark:bg-[#13151A] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-5">
+              <div className="bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] rounded-2xl p-4 sm:p-5 space-y-5 shadow-sm">
                 <VoiceSelector
                   voices={VOICES}
                   selectedVoice={selectedVoice}
                   onSelect={setSelectedVoice}
                   disabled={isGenerating}
                   onPlayPreview={handleVoicePreview}
+                  stopSignal={stopPreviewToken}
+                  onAuditionStart={() => {
+                    stopLiveMonitorAudio();
+                    if (audioRef.current && !audioRef.current.paused) {
+                      audioRef.current.pause();
+                    }
+                  }}
                 />
 
-                <div className="h-px bg-zinc-200 dark:bg-zinc-800" />
+                <div className="h-px bg-slate-200 dark:bg-slate-800" />
 
                 <LanguageSelector
                   selectedLanguage={selectedLanguage}
@@ -1388,12 +1531,12 @@ export default function App() {
                   disabled={isGenerating}
                 />
 
-                <div className="h-px bg-zinc-200 dark:bg-zinc-800" />
+                <div className="h-px bg-slate-200 dark:bg-slate-800" />
 
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-2">
-                      <Users className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono flex items-center gap-2">
+                      <Users className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400" />
                       <span>Multi-Speaker Casting</span>
                     </h3>
                     <button
@@ -1403,11 +1546,11 @@ export default function App() {
                       aria-label="Toggle Multi-Speaker Casting"
                       onClick={() => setIsMultiSpeaker(!isMultiSpeaker)}
                       disabled={isGenerating}
-                      className="min-w-[44px] min-h-[40px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 rounded-lg"
+                      className="min-w-[44px] min-h-[40px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-cyan-400 rounded-lg"
                     >
                       <span
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                          isMultiSpeaker ? 'bg-orange-700 dark:bg-orange-600' : 'bg-zinc-300 dark:bg-zinc-700'
+                          isMultiSpeaker ? 'bg-blue-700 dark:bg-cyan-500' : 'bg-slate-300 dark:bg-slate-700'
                         }`}
                       >
                         <span
@@ -1420,13 +1563,13 @@ export default function App() {
                   </div>
 
                   {isMultiSpeaker && (
-                    <div className="bg-zinc-50 dark:bg-zinc-950/70 rounded-xl p-3.5 border border-zinc-200 dark:border-zinc-800 space-y-3">
+                    <div className="bg-slate-50 dark:bg-[#070A11] rounded-xl p-3.5 border border-slate-200 dark:border-slate-800 space-y-3">
                       <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => handleDetectSpeakers()}
                           disabled={isGenerating || isDetecting}
-                          className="flex-1 min-h-[40px] flex items-center justify-center gap-2 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-xs font-bold py-2 px-3 rounded-lg transition-colors disabled:opacity-50"
+                          className="flex-1 min-h-[40px] flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 text-xs font-bold py-2 px-3 rounded-lg transition-colors disabled:opacity-50"
                         >
                           {isDetecting ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -1439,7 +1582,7 @@ export default function App() {
                           type="button"
                           onClick={() => updateEditorText(DIALOGUE_SAMPLE, false)}
                           disabled={isGenerating || isDetecting}
-                          className="px-3 py-2 min-h-[40px] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 text-xs font-bold text-zinc-700 dark:text-zinc-200 rounded-lg transition-colors whitespace-nowrap"
+                          className="px-3 py-2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 text-xs font-bold text-slate-700 dark:text-slate-200 rounded-lg transition-colors whitespace-nowrap"
                           title="Load a sample multi-speaker dialogue script"
                         >
                           Load Dialogue
@@ -1454,14 +1597,14 @@ export default function App() {
 
                       {detectedSpeakers.length > 0 && (
                         <div className="space-y-2.5 pt-1">
-                          <p className="text-xs font-bold text-zinc-600 dark:text-zinc-400">
+                          <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
                             Assigned Voices ({detectedSpeakers.length} lines)
                           </p>
                           {(Array.from(new Set(detectedSpeakers.map((s) => s.speaker))) as string[]).map(
                             (speaker) => (
                               <div key={speaker} className="flex items-center justify-between gap-3">
                                 <span
-                                  className="text-xs font-medium text-zinc-700 dark:text-zinc-200 truncate w-1/2"
+                                  className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate w-1/2"
                                   title={speaker}
                                 >
                                   {speaker}
@@ -1476,7 +1619,7 @@ export default function App() {
                                     }))
                                   }
                                   disabled={isGenerating}
-                                  className="w-1/2 min-h-[40px] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-xs px-2.5 py-2 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none text-zinc-800 dark:text-zinc-200"
+                                  className="w-1/2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-lg text-xs px-2.5 py-2 focus:ring-2 focus:ring-blue-600/30 dark:focus:ring-cyan-400/30 focus:border-blue-600 dark:focus:border-cyan-400 outline-none text-slate-800 dark:text-slate-200"
                                 >
                                   {VOICES.map((v) => (
                                     <option key={v.name} value={v.name}>
@@ -1494,7 +1637,7 @@ export default function App() {
                 </div>
 
                 {/* Single clean hardware/rate readout */}
-                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-400">
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                   <span>Pool · {rpmLimit} RPM/key</span>
                   <span className="truncate">OCR · {intelligenceModel}</span>
                 </div>
@@ -1503,9 +1646,9 @@ export default function App() {
 
             {/* Primary Workspace: Direction + Open Script Sheet + Docked Transport Deck */}
             <section className="lg:col-span-8 flex flex-col order-1 lg:order-2">
-              <div className="bg-white dark:bg-[#13151A] border border-zinc-200 dark:border-zinc-800 rounded-2xl flex flex-col flex-1 overflow-hidden">
+              <div className="bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] rounded-2xl flex flex-col flex-1 overflow-hidden shadow-sm">
                 {/* Direction & Script Actions Header */}
-                <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 space-y-2.5 shrink-0">
+                <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] space-y-2.5 shrink-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="flex-1 min-w-[200px]">
                       <input
@@ -1515,7 +1658,7 @@ export default function App() {
                         placeholder="Style Direction (e.g. 'Calm documentary host, deliberate pauses...')"
                         aria-label="Style direction instruction"
                         disabled={isGenerating}
-                        className="w-full min-h-[40px] bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500 placeholder:text-zinc-500 dark:placeholder:text-zinc-400"
+                        className="w-full min-h-[40px] bg-white dark:bg-[#070A11] border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/40 dark:focus:ring-cyan-400/40 focus:border-blue-600 dark:focus:border-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                       />
                     </div>
 
@@ -1524,10 +1667,10 @@ export default function App() {
                         type="button"
                         onClick={() => setIsDocumentScannerOpen(true)}
                         disabled={isGenerating}
-                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400/70 transition-colors disabled:opacity-50 whitespace-nowrap"
                         title="Import text from PDF, DOCX, TXT, MD, or Image"
                       >
-                        <FileText className="w-3.5 h-3.5 text-orange-700 dark:text-orange-400" />
+                        <FileText className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400" />
                         <span>Import</span>
                       </button>
 
@@ -1535,7 +1678,7 @@ export default function App() {
                         type="button"
                         onClick={() => updateEditorText(DEFAULT_TEXT, true)}
                         disabled={isGenerating}
-                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors disabled:opacity-50 whitespace-nowrap"
                         title="Load starter sample script"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
@@ -1552,7 +1695,7 @@ export default function App() {
                           disabled={isGenerating}
                           aria-label="Clear script text"
                           title="Clear text"
-                          className="flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:text-red-700 hover:border-red-300 dark:hover:text-red-400 transition-colors disabled:opacity-50 whitespace-nowrap"
+                          className="flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-red-700 hover:border-red-300 dark:hover:text-red-400 transition-colors disabled:opacity-50 whitespace-nowrap"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Clear</span>
@@ -1572,15 +1715,15 @@ export default function App() {
 
                 {/* Undo banner after replacing draft or clearing */}
                 {undoDraft !== null && (
-                  <div className="bg-orange-50 dark:bg-orange-950/30 border-b border-orange-200 dark:border-orange-900/40 px-5 py-2 flex items-center justify-between gap-3 text-xs">
-                    <span className="text-zinc-900 dark:text-orange-100 font-medium">
+                  <div className="bg-blue-50 dark:bg-cyan-950/30 border-b border-blue-200 dark:border-cyan-900/40 px-5 py-2 flex items-center justify-between gap-3 text-xs">
+                    <span className="text-slate-900 dark:text-cyan-100 font-medium">
                       Previous draft replaced. Want it back?
                     </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={handleUndoImport}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[40px] rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-bold"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[40px] rounded-md bg-blue-700 dark:bg-cyan-500 text-white dark:text-slate-950 font-bold"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Undo</span>
@@ -1588,7 +1731,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setUndoDraft(null)}
-                        className="text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white px-2.5 py-1.5 min-h-[40px] font-medium"
+                        className="text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white px-2.5 py-1.5 min-h-[40px] font-medium"
                       >
                         Dismiss
                       </button>
@@ -1607,18 +1750,18 @@ export default function App() {
                     onInput={handleInput}
                     onPaste={handlePaste}
                     data-placeholder="Write or paste your script here..."
-                    className="rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] p-5 sm:p-7 text-base leading-[1.7] text-zinc-900 dark:text-zinc-100 focus:outline-none custom-scrollbar"
+                    className="rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] p-5 sm:p-7 text-base leading-[1.7] text-slate-900 dark:text-slate-100 focus:outline-none custom-scrollbar"
                     suppressContentEditableWarning={true}
                   />
 
                   {isGenerating && (
-                    <div className="absolute inset-0 bg-white/75 dark:bg-[#0C0D10]/75 backdrop-blur-[1px] z-20 flex items-center justify-center p-6 pointer-events-none">
+                    <div className="absolute inset-0 bg-slate-100/80 dark:bg-[#06080E]/80 backdrop-blur-[1px] z-20 flex items-center justify-center p-6 pointer-events-none">
                       {currentSegmentPreview && (
-                        <div className="max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-lg text-left space-y-1.5">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                        <div className="max-w-md bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xl text-left space-y-1.5">
+                          <p className="text-[11px] font-bold uppercase tracking-wider font-mono text-blue-700 dark:text-cyan-400">
                             Recording Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))}
                           </p>
-                          <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                             {currentSegmentPreview}
                           </p>
                         </div>
@@ -1628,7 +1771,7 @@ export default function App() {
                 </div>
 
                 {/* Live Script Telemetry Bar */}
-                <div className="px-5 sm:px-7 py-2 border-t border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-zinc-600 dark:text-zinc-400 tabular-nums">
+                <div className="px-5 sm:px-7 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                   <div className="flex items-center gap-3">
                     <span>{wordCount.toLocaleString()} words</span>
                     <span aria-hidden="true">·</span>
@@ -1642,46 +1785,46 @@ export default function App() {
                       </>
                     )}
                   </div>
-                  <span className={charCount > MAX_CHARS * 0.9 ? 'text-orange-700 dark:text-orange-400 font-bold' : ''}>
+                  <span className={charCount > MAX_CHARS * 0.9 ? 'text-blue-700 dark:text-cyan-400 font-bold' : ''}>
                     {charCount.toLocaleString()} / {MAX_CHARS.toLocaleString()} chars
                   </span>
                 </div>
 
                 {/* Generation Progress Bar */}
                 {isGenerating && (
-                  <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-5 py-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-300 tabular-nums">
+                  <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070A11] px-5 py-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
                       <div className="flex items-center gap-2">
-                        <span className="inline-block w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+                        <span className="inline-block w-2 h-2 rounded-full bg-blue-600 dark:bg-cyan-400 animate-pulse" />
                         <span>Recording</span>
                         {activeKeyIndex !== null && (
-                          <span className="font-mono text-orange-600 dark:text-orange-400">
+                          <span className="font-mono text-blue-700 dark:text-cyan-400">
                             · Key {activeKeyIndex}
                           </span>
                         )}
                       </div>
                       <span className="font-mono">{Math.round(progress)}%</span>
                     </div>
-                    <div className="relative h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                    <div className="relative h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                       <div
-                        className="absolute top-0 left-0 h-full bg-orange-600 dark:bg-orange-500 transition-all duration-300 ease-out"
+                        className="absolute top-0 left-0 h-full bg-gradient-to-r from-blue-600 via-cyan-400 to-emerald-400 transition-all duration-300 ease-out"
                         style={{ width: `${progress}%` }}
                       />
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono tabular-nums">
+                      <span className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                         Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} /{' '}
                         {Math.max(1, totalChunksCount)}
                       </span>
 
                       <div className="flex items-center gap-2.5">
                         {isRateLimit ? (
-                          <span className="text-xs text-amber-700 dark:text-amber-400 font-semibold flex items-center gap-1">
+                          <span className="text-xs text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1">
                             <Clock className="w-3.5 h-3.5" />
                             <span>{progressMessage}</span>
                           </span>
                         ) : (
-                          <span className="text-xs text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
+                          <span className="text-xs text-blue-700 dark:text-cyan-300 flex items-center gap-1.5">
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             <span>{progressMessage || 'Rendering...'}</span>
                           </span>
@@ -1691,7 +1834,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleSkipKey}
-                            className="px-2.5 py-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-md text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-orange-400 hover:text-orange-600 transition-colors flex items-center gap-1"
+                            className="px-2.5 py-1.5 min-h-[34px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-700 rounded-md text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300 transition-colors flex items-center gap-1"
                             title="Force switch to another API key"
                           >
                             <FastForward className="w-3 h-3" />
@@ -1721,9 +1864,9 @@ export default function App() {
                 )}
 
                 {/* Docked Studio Transport & VU Deck */}
-                <div className="p-4 sm:px-5 sm:py-4 bg-zinc-50/80 dark:bg-zinc-950/50 border-t border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row items-stretch md:items-center gap-3.5 shrink-0">
+                <div className="p-4 sm:px-5 sm:py-4 bg-slate-50/90 dark:bg-[#090D16] border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center gap-3.5 shrink-0">
                   <div
-                    className={`flex-1 bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden ${
+                    className={`flex-1 bg-white dark:bg-[#070A11] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden ${
                       status === TTSStatus.SUCCESS ? 'p-0' : 'px-3 py-2 flex items-center min-h-[56px]'
                     }`}
                   >
@@ -1739,6 +1882,8 @@ export default function App() {
                         showSegmentsList={showSegmentsList}
                         onToggleSegments={() => setShowSegmentsList(!showSegmentsList)}
                         onMediaPlay={() => {
+                          stopLiveMonitorAudio();
+                          setStopPreviewToken((t) => t + 1);
                           wireFinishedPlayerMediaSession();
                           if ('mediaSession' in navigator) {
                             navigator.mediaSession.playbackState = 'playing';
@@ -1770,10 +1915,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={togglePreviewPause}
-                              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${
+                              className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border text-xs font-semibold transition-colors ${
                                 isPreviewPaused
                                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-800 dark:text-amber-300'
-                                  : 'bg-orange-50 dark:bg-orange-950/40 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300'
+                                  : 'bg-blue-50 dark:bg-cyan-950/40 border-blue-300 dark:border-cyan-800 text-blue-700 dark:text-cyan-300'
                               }`}
                             >
                               {isPreviewPaused ? (
@@ -1789,7 +1934,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={handleDownloadPartial}
-                              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors"
+                              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors"
                               title="Download segments generated so far"
                             >
                               <Save className="w-3.5 h-3.5" />
@@ -1800,7 +1945,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleStop}
-                            className="flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 transition-colors"
+                            className="flex items-center gap-1.5 min-h-[40px] text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 transition-colors"
                           >
                             <StopCircle className="w-4 h-4" />
                             <span>Stop</span>
@@ -1817,7 +1962,7 @@ export default function App() {
                               isDarkMode={isDarkMode}
                             />
                           </div>
-                          <span className="text-xs text-zinc-600 dark:text-zinc-400 truncate">
+                          <span className="text-xs text-slate-600 dark:text-slate-400 truncate">
                             {progressMessage
                               ? progressMessage
                               : hasCustomDraft
@@ -1833,8 +1978,8 @@ export default function App() {
                             onClick={() => setLivePreview(!livePreview)}
                             className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border transition-colors whitespace-nowrap ${
                               livePreview
-                                ? 'bg-orange-50 dark:bg-orange-950/40 border-orange-300 dark:border-orange-800/70 text-orange-800 dark:text-orange-300'
-                                : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                                ? 'bg-blue-50 dark:bg-cyan-950/40 border-blue-300 dark:border-cyan-800/70 text-blue-700 dark:text-cyan-300'
+                                : 'bg-slate-50 dark:bg-[#0D121C] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                             }`}
                             title="Stream audio segments live while rendering"
                           >
@@ -1862,10 +2007,10 @@ export default function App() {
                       type="button"
                       onClick={handleGenerate}
                       disabled={!text.trim()}
-                      className={`w-full md:w-auto px-6 py-3 min-h-[48px] rounded-xl font-bold shadow-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
+                      className={`w-full md:w-auto px-6 py-3 min-h-[48px] rounded-xl font-bold shadow-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-cyan-400 ${
                         !text.trim()
-                          ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 cursor-not-allowed'
-                          : 'bg-orange-700 hover:bg-orange-800 text-white active:scale-[0.99]'
+                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 cursor-not-allowed'
+                          : 'bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 active:scale-[0.99]'
                       }`}
                     >
                       {status === TTSStatus.SUCCESS ? (
@@ -1880,25 +2025,25 @@ export default function App() {
 
                 {/* Collapsible Per-Segment Downloads */}
                 {status === TTSStatus.SUCCESS && showSegmentsList && segmentSummaries.length > 1 && (
-                  <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4 space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
-                    <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+                  <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#070A11] p-4 space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Individual Takes (safe downloads for long scripts)
                     </p>
                     {segmentSummaries.map((seg) => (
                       <div
                         key={seg.index}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs"
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-xs"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                          <p className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                             Take {seg.index} · {seg.voice} ({seg.charCount} chars)
                           </p>
-                          <p className="text-zinc-500 dark:text-zinc-400 truncate">{seg.previewText}</p>
+                          <p className="text-slate-600 dark:text-slate-400 truncate">{seg.previewText}</p>
                         </div>
                         <a
                           href={seg.wavUrl}
-                          download={`gemini-segment-${seg.index}.wav`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-100 shrink-0"
+                          download={`tiwary-segment-${seg.index}.wav`}
+                          className="inline-flex items-center gap-1 px-3 py-2 min-h-[36px] rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-100 shrink-0"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>WAV</span>

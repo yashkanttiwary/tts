@@ -113,12 +113,12 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
       />
 
       {/* Primary Transport & Scrubber Row */}
-      <div className="flex items-center gap-3 px-3 py-2.5">
+      <div className="flex items-center gap-3 px-3.5 py-2.5">
         <button
           type="button"
           onClick={togglePlay}
           aria-label={isPlaying ? 'Pause generated speech' : 'Play generated speech'}
-          className="w-10 h-10 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-white flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+          className="w-10 h-10 rounded-lg bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 flex items-center justify-center shrink-0 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
           {isPlaying ? (
             <Pause className="w-4 h-4 fill-current" />
@@ -128,14 +128,14 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
         </button>
 
         <div className="flex-1 min-w-0 flex items-center gap-2.5">
-          <span className="text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-300 w-10 text-right shrink-0">
+          <span className="text-xs font-mono tabular-nums text-slate-700 dark:text-cyan-300 w-10 text-right shrink-0">
             {formatSeconds(currentTime)}
           </span>
 
           <div className="relative flex-1 flex items-center h-6">
-            <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
               <div
-                className="h-full bg-orange-600 dark:bg-orange-500 transition-[width] duration-75"
+                className="h-full bg-gradient-to-r from-blue-600 to-cyan-400 transition-[width] duration-75"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -151,19 +151,19 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
             />
           </div>
 
-          <span className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 w-10 shrink-0">
+          <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 w-10 shrink-0">
             {formatSeconds(duration)}
           </span>
         </div>
       </div>
 
       {/* Export, Segments & Speed Detents */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080B12]">
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={onDownload}
-            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download Full Audio (.wav)</span>
@@ -173,7 +173,7 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
             <button
               type="button"
               onClick={onToggleSegments}
-              className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-500 transition-colors"
+              className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-cyan-500/60 transition-colors"
             >
               <span>Takes ({segmentCount})</span>
               {showSegmentsList ? (
@@ -186,7 +186,7 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
         </div>
 
         <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
-          <Gauge className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 mr-1" />
+          <Gauge className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 mr-1" />
           {speedOptions.map((rate) => (
             <button
               key={rate}
@@ -194,8 +194,8 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
               onClick={() => onSpeedChange(rate)}
               className={`px-2.5 py-1.5 min-h-[40px] rounded-md text-xs font-mono tabular-nums font-bold transition-colors ${
                 playbackRate === rate
-                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
-                  : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600'
+                  ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 dark:hover:border-cyan-500/50'
               }`}
             >
               {rate}x
