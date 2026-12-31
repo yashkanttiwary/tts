@@ -431,7 +431,7 @@ export const compileEmotionScriptToTtsInput = (
   const baseStyle = typeof baseStyleInstruction === 'string' ? baseStyleInstruction.trim() : '';
   const pitchExpression = ['natural', 'expressive', 'dramatic'].includes(options?.pitchExpression)
     ? options.pitchExpression
-    : 'expressive';
+    : 'dramatic';
   const pronunciationHints = Array.isArray(options?.pronunciationHints)
     ? options.pronunciationHints
     : [];
@@ -681,7 +681,7 @@ export const buildEmotionDirectorSystemPrompt = ({
   voiceName,
   voiceStyle,
   language,
-  intensity = 'balanced',
+  intensity = 'expressive',
 }) => {
   const intensityGuide =
     intensity === 'subtle'

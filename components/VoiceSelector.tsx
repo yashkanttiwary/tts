@@ -102,25 +102,25 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col lg:flex-1 lg:min-h-0 space-y-2.5">
       {/* Section Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
+          <div className="w-6 h-6 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
             <Mic className="w-3.5 h-3.5" />
           </div>
-          <h2 className="text-sm font-semibold text-[var(--studio-ink)] truncate">
-            Voice Cast
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono truncate">
+            1 · Voice Cast
           </h2>
           <span className="text-xs font-mono text-[var(--studio-ink-muted)] tabular-nums">
-            {voices.length}
+            ({voices.length})
           </span>
         </div>
       </div>
 
       {/* Apple Segmented Gender Filter */}
       <div
-        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+        className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] shrink-0"
         role="group"
         aria-label="Filter voices by gender"
       >
@@ -131,7 +131,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
               key={tab}
               type="button"
               onClick={() => setGenderFilter(tab)}
-              className={`py-1.5 min-h-[32px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
+              className={`py-1 min-h-[28px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
                 active
                   ? 'bg-[var(--studio-btn)] text-[var(--studio-ink)] shadow-xs border border-[var(--studio-rule)]'
                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
@@ -146,15 +146,15 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       {previewError && (
         <div
           role="alert"
-          className="flex items-start gap-2 py-2.5 px-3 rounded-xl bg-[var(--studio-tally)]/10 border border-[var(--studio-tally)]/25 text-xs text-[var(--studio-tally)]"
+          className="flex items-start gap-2 py-2 px-2.5 rounded-xl bg-[var(--studio-tally)]/10 border border-[var(--studio-tally)]/25 text-xs text-[var(--studio-tally)] shrink-0"
         >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span className="flex-1">{previewError}</span>
         </div>
       )}
 
       <div
-        className="max-h-[290px] lg:max-h-[360px] overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5"
+        className="max-h-[260px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5"
         role="radiogroup"
         aria-label="Voice Persona"
       >

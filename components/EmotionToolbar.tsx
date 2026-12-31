@@ -131,11 +131,15 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   disabled = false,
 }) => {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [isOptSettingsOpen, setIsOptSettingsOpen] = useState(false);
+  const [isOptionsOpen, setIsOptionsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabFilter>('Emotions');
   const [searchQuery, setSearchQuery] = useState('');
   const [customTagInput, setCustomTagInput] = useState('');
   const [saveToLibrary, setSaveToLibrary] = useState(true);
+
+  const densityLabel = INTENSITY_OPTIONS.find((o) => o.value === intensity)?.label || 'Expressive';
+  const pitchLabel = PITCH_OPTIONS.find((o) => o.value === pitchExpression)?.label || 'Dramatic';
+  const contractLabel = optimizeTagMode === 'flexible' ? 'Flexible' : '6-Tag';
 
   const customTagItems: EmotionTagItem[] = useMemo(
     () =>
@@ -202,53 +206,35 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
 
   return (
     <div
-      className="border-b border-[var(--studio-rule)] bg-[var(--studio-well)]/70 px-4 sm:px-5 py-3 space-y-2.5"
+      className="border-b border-[var(--studio-rule)] bg-[var(--studio-well)]/60 px-3 sm:px-4 py-2 space-y-2 shrink-0"
       aria-label="Emotion Direction Controls"
     >
-      {/* Tactile button groups with clear icons & surfaces */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          {/* Group 1: Optimize VO split action */}
-          <div className="inline-flex items-center rounded-xl overflow-hidden border border-[var(--studio-accent)] shadow-xs shrink-0">
-            <button
-              type="button"
-              onClick={isOptimizing && onCancelOptimize ? onCancelOptimize : onOptimizeScript}
-              disabled={disabled || isTagging || (!hasText && !isOptimizing)}
-              title={
-                isOptimizing
-                  ? 'Cancel script optimization'
-                  : 'Optimize Hindi–Hinglish script: Devanagari Hindi + Latin English + selective /IPA/ + exact 6 delivery tags (or flexible mode)'
-              }
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-            >
-              {isOptimizing ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>{onCancelOptimize ? 'Cancel' : 'Optimizing...'}</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Optimize VO</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsOptSettingsOpen((prev) => !prev)}
-              disabled={disabled || isOptimizing}
-              aria-expanded={isOptSettingsOpen}
-              aria-label="Script optimization options"
-              title="Optimization options (6-Tag contract, /IPA/, number style)"
-              className={`inline-flex items-center justify-center px-2.5 py-1.5 min-h-[36px] border-l border-white/25 transition-colors disabled:opacity-50 ${
-                isOptSettingsOpen
-                  ? 'bg-[#004A99] text-white'
-                  : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
-          </div>
+      {/* Calm Single-Row Primary Workflow Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            onClick={isOptimizing && onCancelOptimize ? onCancelOptimize : onOptimizeScript}
+            disabled={disabled || isTagging || (!hasText && !isOptimizing)}
+            title={
+              isOptimizing
+                ? 'Cancel script optimization'
+                : 'Clean and prepare your script for TTS (Hindi/Hinglish, selective /IPA/, and natural delivery cues)'
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+          >
+            {isOptimizing ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{onCancelOptimize ? 'Cancel' : 'Optimizing...'}</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Optimize VO</span>
+              </>
+            )}
+          </button>
 
           <button
             type="button"
@@ -257,9 +243,9 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
             title={
               isTagging
                 ? 'Cancel emotion directing'
-                : `Analyze script and insert character-matched [emotion] tags for ${activeCharacterLabel}`
+                : `Automatically add [emotion] cues matched to ${activeCharacterLabel}`
             }
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-accent)]/45 text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-accent)]/45 text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           >
             {isTagging ? (
               <>
@@ -274,19 +260,153 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
             )}
           </button>
 
-          {/* Group 2: Segmented Intensity + Pitch pills */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setIsPaletteOpen((prev) => {
+                const next = !prev;
+                if (next) setIsOptionsOpen(false);
+                return next;
+              });
+            }}
+            disabled={disabled}
+            aria-expanded={isPaletteOpen}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50 ${
+              isPaletteOpen
+                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Insert Cue</span>
+          </button>
+
+          {tagCount > 0 && (
+            <button
+              type="button"
+              onClick={onToggleTagView}
+              disabled={disabled}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                isTagView
+                  ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
+                  : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+              }`}
+            >
+              {isTagView ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Text</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>View Cues ({tagCount})</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Calm Options Disclosure (keeps active defaults readable at a glance) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setIsOptionsOpen((prev) => {
+                const next = !prev;
+                if (next) setIsPaletteOpen(false);
+                return next;
+              });
+            }}
+            disabled={disabled}
+            aria-expanded={isOptionsOpen}
+            aria-label="Toggle cue and optimization options"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap disabled:opacity-50 ${
+              isOptionsOpen
+                ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/50 text-[var(--studio-accent-text)]'
+                : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Options</span>
+            <span className="hidden xl:inline font-mono text-[11px] font-medium text-[var(--studio-ink-muted)] pl-1 border-l border-[var(--studio-rule)]">
+              {contractLabel} · {densityLabel} · {pitchLabel}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Structured 3-Column Options Drawer */}
+      {isOptionsOpen && (
+        <div
+          className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-xs"
+          aria-label="Script optimization and cue settings"
+        >
+          {/* Group 1: Optimize VO */}
+          <div className="space-y-2">
+            <div>
+              <p className="font-semibold text-[var(--studio-ink)]">Optimize VO Rules</p>
+              <p className="text-[11px] text-[var(--studio-ink-muted)]">Tag mode &amp; pronunciation cleanup</p>
+            </div>
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--studio-well)] border border-[var(--studio-rule)]">
+              <button
+                type="button"
+                disabled={disabled || isOptimizing}
+                onClick={() => onOptimizeTagModeChange('flexible')}
+                className={`px-2 py-1.5 rounded-md font-semibold whitespace-nowrap transition-colors ${
+                  optimizeTagMode === 'flexible'
+                    ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                Flexible
+              </button>
+              <button
+                type="button"
+                disabled={disabled || isOptimizing}
+                onClick={() => onOptimizeTagModeChange('six-tag')}
+                className={`px-2 py-1.5 rounded-md font-semibold whitespace-nowrap transition-colors ${
+                  optimizeTagMode === 'six-tag'
+                    ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                Strict 6-Tag
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <label className="inline-flex items-center gap-1.5 text-[var(--studio-ink)] font-medium cursor-pointer select-none whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={optimizeUseIpa}
+                  onChange={(e) => onOptimizeUseIpaChange(e.target.checked)}
+                  className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)]"
+                />
+                <span>Selective /IPA/</span>
+              </label>
+              <select
+                value={optimizeNumberLanguage}
+                onChange={(e) => onOptimizeNumberLanguageChange(e.target.value as ScriptNumberLanguage)}
+                aria-label="Spoken number style"
+                className="px-2 py-1 rounded-lg border border-[var(--studio-btn-border)] bg-[var(--studio-btn)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35"
+              >
+                <option value="english">English numbers</option>
+                <option value="natural">Natural numbers</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Group 2: Cue Density */}
+          <div className="space-y-2 md:border-l md:border-[var(--studio-rule)] md:pl-3">
+            <div>
+              <p className="font-semibold text-[var(--studio-ink)]">Cue Density</p>
+              <p className="text-[11px] text-[var(--studio-ink-muted)]">How often Auto Cues adds marks</p>
+            </div>
             <div
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)]"
+              className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-well)] border border-[var(--studio-rule)]"
               role="radiogroup"
               aria-label="Emotion cue intensity"
             >
-              <span
-                className="px-2 text-[11px] font-semibold text-[var(--studio-ink-muted)]"
-                title="How densely Auto Cues places emotion marks"
-              >
-                Density
-              </span>
               {INTENSITY_OPTIONS.map((opt) => {
                 const selected = intensity === opt.value;
                 return (
@@ -297,10 +417,10 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                     aria-checked={selected}
                     disabled={disabled || isTagging || isOptimizing}
                     onClick={() => onIntensityChange(opt.value)}
-                    className={`px-2.5 py-1 min-h-[30px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
+                    className={`px-2 py-1.5 rounded-md font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
                       selected
                         ? 'bg-[var(--studio-accent)] text-white shadow-xs'
-                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)]'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
                     {opt.label}
@@ -308,18 +428,30 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 );
               })}
             </div>
+            {tagCount > 0 && (
+              <button
+                type="button"
+                onClick={onStripTags}
+                disabled={disabled}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[11px] font-semibold text-[var(--studio-tally)] hover:bg-[var(--studio-tally)]/10 hover:border-[var(--studio-tally)]/40 transition-colors"
+              >
+                <Eraser className="w-3 h-3" />
+                <span>Strip all {tagCount} cues</span>
+              </button>
+            )}
+          </div>
 
+          {/* Group 3: Pitch Expression */}
+          <div className="space-y-2 md:border-l md:border-[var(--studio-rule)] md:pl-3">
+            <div>
+              <p className="font-semibold text-[var(--studio-ink)]">Pitch Expression</p>
+              <p className="text-[11px] text-[var(--studio-ink-muted)]">Strength of vocal pitch swings</p>
+            </div>
             <div
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)]"
+              className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-well)] border border-[var(--studio-rule)]"
               role="radiogroup"
               aria-label="Pitch expression level"
             >
-              <span
-                className="px-2 text-[11px] font-semibold text-[var(--studio-ink-muted)]"
-                title="Vocal pitch swing during synthesis"
-              >
-                Pitch
-              </span>
               {PITCH_OPTIONS.map((opt) => {
                 const selected = pitchExpression === opt.value;
                 return (
@@ -331,10 +463,10 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                     disabled={disabled}
                     title={opt.hint}
                     onClick={() => onPitchExpressionChange(opt.value)}
-                    className={`px-2.5 py-1 min-h-[30px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
+                    className={`px-2 py-1.5 rounded-md font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
                       selected
                         ? 'bg-[var(--studio-accent)] text-white shadow-xs'
-                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)]'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
                     {opt.label}
@@ -342,127 +474,9 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 );
               })}
             </div>
-          </div>
-        </div>
-
-        {/* Group 3: Cue palette / view / strip buttons */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsPaletteOpen((prev) => !prev)}
-            disabled={disabled}
-            aria-expanded={isPaletteOpen}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50 ${
-              isPaletteOpen
-                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
-            }`}
-          >
-            <Tag className="w-3.5 h-3.5" />
-            <span>Insert Cue</span>
-            <span
-              className={`font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded-md ${
-                isPaletteOpen ? 'bg-white/20 text-white' : 'bg-[var(--studio-well)] text-[var(--studio-ink-muted)]'
-              }`}
-            >
-              {allTags.length}
-            </span>
-          </button>
-
-          {tagCount > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={onToggleTagView}
-                disabled={disabled}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                  isTagView
-                    ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
-                    : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
-                }`}
-              >
-                {isTagView ? (
-                  <>
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Edit Text</span>
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>View Cues ({tagCount})</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onStripTags}
-                disabled={disabled}
-                title="Remove all [emotion] cues from the script"
-                aria-label="Remove all emotion tags"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-tally)] hover:border-[var(--studio-tally)]/40 hover:bg-[var(--studio-tally)]/10 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50"
-              >
-                <Eraser className="w-3.5 h-3.5" />
-                <span>Strip</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Expandable Script Optimizer Settings */}
-      {isOptSettingsOpen && (
-        <div
-          className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2.5 border-t border-[var(--studio-rule)] text-xs"
-          aria-label="Script optimization configuration"
-        >
-          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--studio-paper)] border border-[var(--studio-rule)]">
-            <span className="px-2 text-[var(--studio-ink-muted)] font-semibold">Contract</span>
-            <button
-              type="button"
-              onClick={() => onOptimizeTagModeChange('six-tag')}
-              className={`px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition-colors ${
-                optimizeTagMode === 'six-tag'
-                  ? 'bg-[var(--studio-accent)] text-white'
-                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-              }`}
-            >
-              Strict 6-Tag
-            </button>
-            <button
-              type="button"
-              onClick={() => onOptimizeTagModeChange('flexible')}
-              className={`px-2.5 py-1 rounded-md font-semibold whitespace-nowrap transition-colors ${
-                optimizeTagMode === 'flexible'
-                  ? 'bg-[var(--studio-accent)] text-white'
-                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-              }`}
-            >
-              Flexible
-            </button>
-          </div>
-
-          <label className="inline-flex items-center gap-1.5 text-[var(--studio-ink)] font-semibold cursor-pointer select-none whitespace-nowrap">
-            <input
-              type="checkbox"
-              checked={optimizeUseIpa}
-              onChange={(e) => onOptimizeUseIpaChange(e.target.checked)}
-              className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)]"
-            />
-            <span>Selective /IPA/</span>
-          </label>
-
-          <div className="inline-flex items-center gap-2">
-            <span className="text-[var(--studio-ink-muted)] font-semibold">Numbers</span>
-            <select
-              value={optimizeNumberLanguage}
-              onChange={(e) => onOptimizeNumberLanguageChange(e.target.value as ScriptNumberLanguage)}
-              aria-label="Spoken number style"
-              className="px-2.5 py-1.5 rounded-lg border border-[var(--studio-btn-border)] bg-[var(--studio-btn)] text-xs text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35"
-            >
-              <option value="english">English words (4K, 1.5 lakh+)</option>
-              <option value="natural">Natural context</option>
-            </select>
+            <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug">
+              {PITCH_OPTIONS.find((o) => o.value === pitchExpression)?.hint}
+            </p>
           </div>
         </div>
       )}

@@ -428,7 +428,7 @@ ${text}
       const language = typeof body?.language === 'string' ? body.language.trim() : 'hinglish';
       const intensity = ['subtle', 'balanced', 'expressive'].includes(body?.intensity)
         ? body.intensity
-        : 'balanced';
+        : 'expressive';
       const targetModel =
         (typeof body?.model === 'string' && body.model.trim()) || DEFAULT_INTELLIGENCE_MODEL;
 
@@ -515,7 +515,7 @@ ${text}
 
     if (pathname === '/api/gemini/optimize-script') {
       const voOriginal = typeof body?.text === 'string' ? body.text : '';
-      const tagMode = body?.tagMode === 'flexible' ? 'flexible' : 'six-tag';
+      const tagMode = body?.tagMode === 'six-tag' ? 'six-tag' : 'flexible';
       const useIpa = body?.useIpa !== false;
       const numberLanguage = body?.numberLanguage === 'natural' ? 'natural' : 'english';
       const characterLabel = typeof body?.characterLabel === 'string' ? body.characterLabel.trim().slice(0, 120) : '';
@@ -792,7 +792,7 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
 
       const pitchExpression = ['natural', 'expressive', 'dramatic'].includes(body?.pitchExpression)
         ? body.pitchExpression
-        : 'expressive';
+        : 'dramatic';
       const pronunciationHints = Array.isArray(body?.pronunciationHints)
         ? body.pronunciationHints.slice(0, MAX_PRONUNCIATION_HINTS)
         : [];

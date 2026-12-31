@@ -62,7 +62,7 @@ export const validateSixTagContract = (text) => {
 };
 
 export const buildScriptOptimizerSystemPrompt = ({
-  tagMode = 'six-tag',
+  tagMode = 'flexible',
   useIpa = true,
   numberLanguage = 'english',
   characterLabel = '',

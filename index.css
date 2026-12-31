@@ -120,7 +120,7 @@ body {
 }
 
 .rich-text-editor {
-  min-height: 280px;
+  min-height: 160px;
   overflow-y: auto;
   white-space: pre-wrap;
   word-wrap: break-word;
