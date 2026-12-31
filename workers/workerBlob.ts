@@ -1,12 +1,9 @@
-
 export const WORKER_CODE = `
 /* eslint-disable no-restricted-globals */
 
-// --- UTILITY FUNCTIONS ---
-
-const writeString = (view, offset, string) => {
-  for (let i = 0; i < string.length; i++) {
-    view.setUint8(offset + i, string.charCodeAt(i));
+const writeString = (view, offset, str) => {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
   }
 };
 
@@ -48,10 +45,12 @@ const mergeBuffers = (buffers) => {
 };
 
 const convertInt16ToFloat32 = (pcmData) => {
-  const int16Data = new Int16Array(pcmData.buffer);
-  const float32Data = new Float32Array(int16Data.length);
-  for (let i = 0; i < int16Data.length; i++) {
-    float32Data[i] = int16Data[i] / 32768.0;
+  const usableBytes = pcmData.byteLength - (pcmData.byteLength % 2);
+  const sampleCount = usableBytes / 2;
+  const view = new DataView(pcmData.buffer, pcmData.byteOffset, usableBytes);
+  const float32Data = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    float32Data[i] = view.getInt16(i * 2, true) / 32768.0;
   }
   return float32Data;
 };
@@ -66,44 +65,60 @@ const base64ToUint8Array = (base64) => {
   return bytes;
 };
 
-// --- TEXT SPLITTING LOGIC ---
-
 function splitTextIdeally(text, maxLength) {
-  if (text.length <= maxLength) return [text];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxLength) return [trimmed];
+
   const chunks = [];
-  let currentText = text;
-  
+  let currentText = trimmed;
+
+  const sentenceEndings = [
+    '. ', '! ', '? ', '.\\n', '!\\n', '?\\n', '." ', '!" ', '?" ',
+    '\\u0964 ', '\\u0964\\n', '\\u0965 ', '\\u0965\\n'
+  ];
+
   while (currentText.length > 0) {
     if (currentText.length <= maxLength) {
       chunks.push(currentText);
       break;
     }
-    
+
     let splitIndex = -1;
-    const sentenceEndings = ['. ', '! ', '? ', '.\\n', '!\\n', '?\\n', '." ', '!" ', '?" '];
-    
-    // Smart split attempt
-    for (let i = maxLength; i > maxLength * 0.8; i--) {
-        const char = currentText[i];
-        if (char === '\\n' && currentText[i-1] === '\\n') { splitIndex = i; break; }
-        if (sentenceEndings.some(end => currentText.substring(i - 1, i + end.length - 1) === end)) { splitIndex = i + 1; break; }
+    const minSearch = Math.floor(maxLength * 0.75);
+
+    for (let i = maxLength; i > minSearch; i--) {
+      const char = currentText[i];
+      if (char === '\\n' && currentText[i - 1] === '\\n') {
+        splitIndex = i;
+        break;
+      }
+      for (const end of sentenceEndings) {
+        if (i - end.length >= 0 && currentText.slice(i - end.length, i) === end) {
+          splitIndex = i;
+          break;
+        }
+      }
+      if (splitIndex !== -1) break;
     }
-    
-    // Fallback 1: Spaces
-    if (splitIndex === -1) splitIndex = currentText.lastIndexOf(' ', maxLength);
-    
-    // Fallback 2: Hard Cut
-    if (splitIndex === -1 || splitIndex === 0) {
-        splitIndex = maxLength; 
+
+    if (splitIndex <= 0) {
+      splitIndex = currentText.lastIndexOf(' ', maxLength);
     }
-    
-    chunks.push(currentText.substring(0, splitIndex).trim());
+
+    if (splitIndex <= 0) {
+      splitIndex = maxLength;
+    }
+
+    const piece = currentText.substring(0, splitIndex).trim();
+    if (piece.length > 0) {
+      chunks.push(piece);
+    }
     currentText = currentText.substring(splitIndex).trim();
   }
+
   return chunks;
 }
-
-// --- WORKER MESSAGE HANDLER ---
 
 self.onmessage = (e) => {
   const { type, payload, id } = e.data;
@@ -121,7 +136,7 @@ self.onmessage = (e) => {
         const { base64 } = payload;
         const pcmUint8 = base64ToUint8Array(base64);
         const float32 = convertInt16ToFloat32(pcmUint8);
-        
+
         self.postMessage(
           { type: 'PROCESS_COMPLETE', id, payload: { pcmUint8, float32 } },
           [pcmUint8.buffer, float32.buffer]

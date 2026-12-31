@@ -2,5 +2,5 @@
   "name": "Gemini Voice Studio",
   "description": "Professional Text-to-Speech generator using Gemini 3.1 Flash TTS with smart batch processing for high speed.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

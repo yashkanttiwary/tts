@@ -1,10 +1,8 @@
 /* eslint-disable no-restricted-globals */
 
-// --- UTILITY FUNCTIONS (Inlined to avoid import issues in Worker context) ---
-
-const writeString = (view: DataView, offset: number, string: string) => {
-  for (let i = 0; i < string.length; i++) {
-    view.setUint8(offset + i, string.charCodeAt(i));
+const writeString = (view: DataView, offset: number, str: string) => {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
   }
 };
 
@@ -46,10 +44,12 @@ const mergeBuffers = (buffers: Uint8Array[]): Uint8Array => {
 };
 
 const convertInt16ToFloat32 = (pcmData: Uint8Array): Float32Array => {
-  const int16Data = new Int16Array(pcmData.buffer);
-  const float32Data = new Float32Array(int16Data.length);
-  for (let i = 0; i < int16Data.length; i++) {
-    float32Data[i] = int16Data[i] / 32768.0;
+  const usableBytes = pcmData.byteLength - (pcmData.byteLength % 2);
+  const sampleCount = usableBytes / 2;
+  const view = new DataView(pcmData.buffer, pcmData.byteOffset, usableBytes);
+  const float32Data = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    float32Data[i] = view.getInt16(i * 2, true) / 32768.0;
   }
   return float32Data;
 };
@@ -64,44 +64,60 @@ const base64ToUint8Array = (base64: string): Uint8Array => {
   return bytes;
 };
 
-// --- TEXT SPLITTING LOGIC (Enhanced with Hard Fallback) ---
-
 function splitTextIdeally(text: string, maxLength: number): string[] {
-  if (text.length <= maxLength) return [text];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxLength) return [trimmed];
+
   const chunks: string[] = [];
-  let currentText = text;
-  
+  let currentText = trimmed;
+
+  const sentenceEndings = [
+    '. ', '! ', '? ', '.\n', '!\n', '?\n', '." ', '!" ', '?" ',
+    '। ', '।\n', '॥ ', '॥\n',
+  ];
+
   while (currentText.length > 0) {
     if (currentText.length <= maxLength) {
       chunks.push(currentText);
       break;
     }
-    
+
     let splitIndex = -1;
-    const sentenceEndings = ['. ', '! ', '? ', '.\n', '!\n', '?\n', '." ', '!" ', '?" '];
-    
-    // Smart split attempt
-    for (let i = maxLength; i > maxLength * 0.8; i--) {
-        const char = currentText[i];
-        if (char === '\n' && currentText[i-1] === '\n') { splitIndex = i; break; }
-        if (sentenceEndings.some(end => currentText.substring(i - 1, i + end.length - 1) === end)) { splitIndex = i + 1; break; }
+    const minSearch = Math.floor(maxLength * 0.75);
+
+    for (let i = maxLength; i > minSearch; i--) {
+      const char = currentText[i];
+      if (char === '\n' && currentText[i - 1] === '\n') {
+        splitIndex = i;
+        break;
+      }
+      for (const end of sentenceEndings) {
+        if (i - end.length >= 0 && currentText.slice(i - end.length, i) === end) {
+          splitIndex = i;
+          break;
+        }
+      }
+      if (splitIndex !== -1) break;
     }
-    
-    // Fallback 1: Spaces
-    if (splitIndex === -1) splitIndex = currentText.lastIndexOf(' ', maxLength);
-    
-    // Fallback 2: Hard Cut (M-02 Fix)
-    if (splitIndex === -1 || splitIndex === 0) {
-        splitIndex = maxLength; 
+
+    if (splitIndex <= 0) {
+      splitIndex = currentText.lastIndexOf(' ', maxLength);
     }
-    
-    chunks.push(currentText.substring(0, splitIndex).trim());
+
+    if (splitIndex <= 0) {
+      splitIndex = maxLength;
+    }
+
+    const piece = currentText.substring(0, splitIndex).trim();
+    if (piece.length > 0) {
+      chunks.push(piece);
+    }
     currentText = currentText.substring(splitIndex).trim();
   }
+
   return chunks;
 }
-
-// --- WORKER MESSAGE HANDLER ---
 
 self.onmessage = (e: MessageEvent) => {
   const { type, payload, id } = e.data;
@@ -116,12 +132,10 @@ self.onmessage = (e: MessageEvent) => {
       }
 
       case 'PROCESS_PCM': {
-        // Receives Base64, returns Float32 (for visualizer) and Uint8 (for storage)
         const { base64 } = payload;
         const pcmUint8 = base64ToUint8Array(base64);
         const float32 = convertInt16ToFloat32(pcmUint8);
-        
-        // We transfer the buffers to avoid copying overhead where possible
+
         (self as any).postMessage(
           { type: 'PROCESS_COMPLETE', id, payload: { pcmUint8, float32 } },
           [pcmUint8.buffer, float32.buffer]
@@ -131,10 +145,8 @@ self.onmessage = (e: MessageEvent) => {
 
       case 'EXPORT_WAV': {
         const { chunks } = payload;
-        // chunks is array of Uint8Arrays
         const merged = mergeBuffers(chunks);
         const wavBuffer = pcmToWav(merged.buffer);
-        // Create Blob in main thread, we just send buffer back
         (self as any).postMessage(
           { type: 'EXPORT_COMPLETE', id, payload: wavBuffer },
           [wavBuffer]

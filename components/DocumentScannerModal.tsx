@@ -1,109 +1,222 @@
-import React, { useState, useRef } from 'react';
-import { X, FileText, Upload, Loader2, FileCheck, Image as ImageIcon, FileType } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { X, FileText, Upload, Loader2, FileCheck, Image as ImageIcon, FileType, ShieldAlert } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import Tesseract from 'tesseract.js';
 import { extractTextFromImage } from '../services/geminiService';
 
-// Use UNPKG for the worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+// Local bundled PDF worker for reliable offline & sandbox operation
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface DocumentScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onExtract: (text: string) => void;
-  apiKey: string | null;
+  onExtract: (text: string, mode: 'replace' | 'append') => void;
+  getKeyForRequest: () => string | null;
+  hasKeys: boolean;
+  selectedLanguage: string;
+  hasExistingText: boolean;
+  intelligenceModel?: string;
 }
 
 type FileTypeCategory = 'pdf' | 'docx' | 'text' | 'image' | 'unknown';
 
-export default function DocumentScannerModal({ isOpen, onClose, onExtract, apiKey }: DocumentScannerModalProps) {
+export default function DocumentScannerModal({
+  isOpen,
+  onClose,
+  onExtract,
+  getKeyForRequest,
+  hasKeys,
+  selectedLanguage,
+  hasExistingText,
+  intelligenceModel,
+}: DocumentScannerModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [fileCategory, setFileCategory] = useState<FileTypeCategory>('unknown');
-  
+
   // PDF specific state
   const [numPages, setNumPages] = useState<number>(0);
-  const [startPage, setStartPage] = useState<number>(1);
-  const [endPage, setEndPage] = useState<number>(1);
-  
+  const [startPageInput, setStartPageInput] = useState<string>('1');
+  const [endPageInput, setEndPageInput] = useState<string>('1');
+
   // OCR specific state
-  const [ocrProgress, setOcrProgress] = useState<{status: string, progress: number} | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<{ status: string; progress: number } | null>(null);
+  const [preferOfflineOcr, setPreferOfflineOcr] = useState<boolean>(false);
+
+  // Import mode when editor already contains user text
+  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
 
   const [isExtracting, setIsExtracting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState('');
-  
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const resetModalState = useCallback(() => {
+    setFile(null);
+    setFileCategory('unknown');
+    setNumPages(0);
+    setStartPageInput('1');
+    setEndPageInput('1');
+    setOcrProgress(null);
+    setError('');
+    setIsDragging(false);
+    setImportMode('replace');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    if (isExtracting) {
+      abortControllerRef.current?.abort();
+      setIsExtracting(false);
+    }
+    resetModalState();
+    onClose();
+  }, [isExtracting, onClose, resetModalState]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, handleClose]);
 
   if (!isOpen) return null;
 
-  const getFileTypeCategory = (file: File): FileTypeCategory => {
-    if (file.type === 'application/pdf') return 'pdf';
-    if (file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || file.name.endsWith('.docx')) return 'docx';
-    if (file.type.startsWith('text/') || file.name.endsWith('.md') || file.name.endsWith('.txt')) return 'text';
-    if (file.type.startsWith('image/')) return 'image';
+  const getFileTypeCategory = (selectedFile: File): FileTypeCategory => {
+    const lowerName = selectedFile.name.toLowerCase();
+    if (selectedFile.type === 'application/pdf' || lowerName.endsWith('.pdf')) return 'pdf';
+    if (
+      selectedFile.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      lowerName.endsWith('.docx')
+    ) {
+      return 'docx';
+    }
+    if (selectedFile.type.startsWith('text/') || lowerName.endsWith('.md') || lowerName.endsWith('.txt')) {
+      return 'text';
+    }
+    if (selectedFile.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(lowerName)) {
+      return 'image';
+    }
     return 'unknown';
+  };
+
+  const processSelectedFile = async (selected: File) => {
+    const category = getFileTypeCategory(selected);
+    if (category === 'unknown') {
+      setError('Unsupported file format. Please upload PDF, DOCX, TXT, MD, or an Image.');
+      return;
+    }
+
+    setFile(selected);
+    setFileCategory(category);
+    setError('');
+    setOcrProgress(null);
+
+    if (category === 'pdf') {
+      try {
+        const arrayBuffer = await selected.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({
+          data: arrayBuffer,
+          disableFontFace: true,
+          enableXfa: false,
+        }).promise;
+        setNumPages(pdf.numPages);
+        setStartPageInput('1');
+        setEndPageInput(String(pdf.numPages));
+      } catch {
+        setError('Failed to load PDF. It might be corrupted or password-protected.');
+        setFile(null);
+        setFileCategory('unknown');
+        setNumPages(0);
+      }
+    } else {
+      setNumPages(0);
+      setStartPageInput('1');
+      setEndPageInput('1');
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (selected) {
-      const category = getFileTypeCategory(selected);
-      if (category === 'unknown') {
-        setError('Unsupported file format. Please upload PDF, DOCX, TXT, MD, or an Image.');
-        return;
-      }
-
-      setFile(selected);
-      setFileCategory(category);
-      setError('');
-      
-      if (category === 'pdf') {
-        try {
-          const arrayBuffer = await selected.arrayBuffer();
-          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-          setNumPages(pdf.numPages);
-          setStartPage(1);
-          setEndPage(pdf.numPages);
-        } catch (err: any) {
-          setError('Failed to load PDF. It might be corrupted or encrypted.');
-          setFile(null);
-          setNumPages(0);
-        }
-      } else {
-        setNumPages(0);
-        setStartPage(1);
-        setEndPage(1);
-      }
+      await processSelectedFile(selected);
     }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const dropped = e.dataTransfer.files?.[0];
+    if (dropped) {
+      await processSelectedFile(dropped);
+    }
+  };
+
+  const getTesseractLang = () => {
+    if (selectedLanguage === 'hi') return 'hin';
+    if (selectedLanguage === 'hinglish') return 'eng+hin';
+    return 'eng';
   };
 
   const handleExtract = async () => {
     if (!file) return;
-    
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsExtracting(true);
     setError('');
     setOcrProgress(null);
-    
+
     try {
       let fullText = '';
 
       if (fileCategory === 'pdf') {
-        const parsedStart = parseInt(startPage as any, 10);
-        const parsedEnd = parseInt(endPage as any, 10);
+        const parsedStart = parseInt(startPageInput, 10);
+        const parsedEnd = parseInt(endPageInput, 10);
 
-        if (isNaN(parsedStart) || isNaN(parsedEnd) || parsedStart < 1 || parsedEnd > numPages || parsedStart > parsedEnd) {
-          throw new Error('Invalid page range.');
+        if (
+          isNaN(parsedStart) ||
+          isNaN(parsedEnd) ||
+          parsedStart < 1 ||
+          parsedEnd > numPages ||
+          parsedStart > parsedEnd
+        ) {
+          throw new Error(`Invalid page range. Enter pages between 1 and ${numPages}.`);
         }
 
         const arrayBuffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-        
+        const pdf = await pdfjsLib.getDocument({
+          data: arrayBuffer,
+          disableFontFace: true,
+          enableXfa: false,
+        }).promise;
+
         for (let i = parsedStart; i <= parsedEnd; i++) {
+          if (controller.signal.aborted) throw new Error('Extraction cancelled.');
           const page = await pdf.getPage(i);
           const content = await page.getTextContent();
           const strings = content.items.map((item: any) => item.str);
-          const pageText = strings.join(' ');
-          fullText += pageText + '\n\n';
+          const pageText = strings.join(' ').trim();
+          if (pageText) {
+            fullText += pageText + '\n\n';
+          }
+        }
+
+        if (!fullText.trim()) {
+          throw new Error(
+            'No selectable text found in these PDF pages. This looks like a scanned image PDF — please save or screenshot pages as images and import them using Image OCR.'
+          );
         }
       } else if (fileCategory === 'docx') {
         const arrayBuffer = await file.arrayBuffer();
@@ -112,181 +225,315 @@ export default function DocumentScannerModal({ isOpen, onClose, onExtract, apiKe
       } else if (fileCategory === 'text') {
         fullText = await file.text();
       } else if (fileCategory === 'image') {
-        if (apiKey) {
-          setOcrProgress({ status: 'Using Gemini Vision AI...', progress: 100 });
-          fullText = await extractTextFromImage(file, apiKey);
-        } else {
-          const result = await Tesseract.recognize(
+        const useCloudVision = hasKeys && !preferOfflineOcr;
+        if (useCloudVision) {
+          setOcrProgress({
+            status: `Reading image with Google Vision (${intelligenceModel || 'gemini-helium'})...`,
+            progress: 100,
+          });
+          fullText = await extractTextFromImage(
             file,
-            'eng',
-            {
-              logger: m => {
+            () => getKeyForRequest() || '',
+            controller.signal,
+            intelligenceModel
+          );
+        } else {
+          const ocrLang = getTesseractLang();
+          try {
+            const result = await Tesseract.recognize(file, ocrLang, {
+              logger: (m) => {
                 if (m.status === 'recognizing text') {
-                  setOcrProgress({ status: 'Recognizing text...', progress: Math.round(m.progress * 100) });
+                  setOcrProgress({
+                    status: `Scanning locally (${ocrLang.toUpperCase()})...`,
+                    progress: Math.round(m.progress * 100),
+                  });
                 } else {
                   setOcrProgress({ status: m.status, progress: 0 });
                 }
-              }
-            }
-          );
-          fullText = result.data.text;
+              },
+            });
+            fullText = result.data.text;
+          } catch {
+            throw new Error(
+              `Offline OCR (${ocrLang}) could not load language data. Check your internet connection or connect a Gemini API key for Vision OCR.`
+            );
+          }
         }
       }
-      
+
       if (!fullText.trim()) {
-        throw new Error("No extractable text found in this document.");
+        throw new Error('No extractable text found in this document.');
       }
 
-      onExtract(fullText.trim());
+      onExtract(fullText.trim(), hasExistingText ? importMode : 'replace');
+      resetModalState();
       onClose();
-      // Reset
-      setFile(null);
-      setFileCategory('unknown');
-      setNumPages(0);
-      setStartPage(1);
-      setEndPage(1);
-      setOcrProgress(null);
     } catch (err: any) {
-      setError(err.message || 'Error extracting text from document.');
+      if (err?.message !== 'Extraction cancelled.' && err?.message !== 'Generation cancelled.') {
+        setError(err?.message || 'Error extracting text from document.');
+      }
     } finally {
       setIsExtracting(false);
       setOcrProgress(null);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const clampPageInput = (which: 'start' | 'end') => {
+    const startVal = Math.max(1, Math.min(numPages || 1, parseInt(startPageInput, 10) || 1));
+    const endVal = Math.max(1, Math.min(numPages || 1, parseInt(endPageInput, 10) || numPages || 1));
+    if (which === 'start') {
+      setStartPageInput(String(Math.min(startVal, endVal)));
+    } else {
+      setEndPageInput(String(Math.max(endVal, startVal)));
     }
   };
 
   const getFileIcon = () => {
-    switch(fileCategory) {
-      case 'image': return <ImageIcon className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0 mt-1" />;
-      case 'pdf': return <FileCheck className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0 mt-1" />;
-      case 'docx': 
+    switch (fileCategory) {
+      case 'image':
+        return <ImageIcon className="w-7 h-7 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />;
+      case 'pdf':
+        return <FileCheck className="w-7 h-7 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />;
+      case 'docx':
       case 'text':
       default:
-        return <FileType className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0 mt-1" />;
+        return <FileType className="w-7 h-7 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />;
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-700">
-        <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50">
-          <div className="flex items-center gap-2">
+    <div
+      className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      onClick={handleClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="import-modal-title"
+    >
+      <div
+        className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-700"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40">
+          <div className="flex items-center gap-2.5">
             <FileText className="w-5 h-5 text-indigo-500" />
-            <h3 className="font-semibold text-slate-800 dark:text-slate-200">Import Document</h3>
+            <h3 id="import-modal-title" className="font-semibold text-slate-900 dark:text-slate-100">
+              Import Document
+            </h3>
           </div>
-          <button 
-            onClick={onClose}
-            disabled={isExtracting}
-            className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors text-slate-500 dark:text-slate-400 disabled:opacity-50"
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Close import dialog"
+            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors text-slate-500 dark:text-slate-400"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto custom-scrollbar">
           {!file ? (
-            <div 
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label="Upload or drop a document or image"
               onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/10 rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all group text-center"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all group text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                isDragging
+                  ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-900/20'
+                  : 'border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-900/10'
+              }`}
             >
-              <div className="w-12 h-12 bg-indigo-100 dark:bg-indigo-900/30 rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+              <div className="w-12 h-12 bg-indigo-100 dark:bg-indigo-900/30 rounded-full flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                 <Upload className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
               </div>
-              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Click to upload Document</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">PDF, DOCX, TXT, MD, Images (OCR)</p>
-              <input 
-                type="file" 
-                ref={fileInputRef} 
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-1">
+                Click or drag a file here
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                PDF, DOCX, TXT, MD, or Images (OCR)
+              </p>
+              <input
+                type="file"
+                ref={fileInputRef}
                 onChange={handleFileChange}
                 accept=".pdf,.docx,text/plain,.md,.txt,image/*"
-                className="hidden" 
+                className="hidden"
               />
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-start gap-4 p-4 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl border border-indigo-100 dark:border-indigo-800/50">
+              <div className="flex items-start gap-3.5 p-4 bg-indigo-50/70 dark:bg-indigo-900/20 rounded-xl border border-indigo-100 dark:border-indigo-800/40">
                 {getFileIcon()}
-                <div className="min-w-0">
-                  <p className="font-semibold text-sm text-slate-800 dark:text-slate-200 truncate" title={file.name}>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate" title={file.name}>
                     {file.name}
                   </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 capitalize">
-                    {fileCategory === 'pdf' ? `${numPages} ${numPages === 1 ? 'page' : 'pages'}` : `${fileCategory} Document`}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                    {fileCategory === 'pdf'
+                      ? `${numPages} ${numPages === 1 ? 'page' : 'pages'}`
+                      : `${fileCategory.toUpperCase()} · ${(file.size / 1024).toFixed(1)} KB`}
                   </p>
                 </div>
-                <button 
-                  onClick={() => setFile(null)}
+                <button
+                  type="button"
+                  onClick={resetModalState}
                   disabled={isExtracting}
-                  className="ml-auto text-xs font-medium text-slate-500 hover:text-red-500 transition-colors"
+                  className="text-xs font-semibold text-slate-500 hover:text-red-500 px-2 py-1 rounded transition-colors disabled:opacity-40"
                 >
-                  Remove
+                  Change
                 </button>
               </div>
 
               {fileCategory === 'pdf' && numPages > 0 && (
-                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-4 border border-slate-100 dark:border-slate-700">
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Page Range</p>
+                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-3 border border-slate-200 dark:border-slate-700">
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Page range</p>
                   <div className="flex items-center gap-4">
                     <div className="flex-1">
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">From Page</label>
-                      <input 
-                        type="number" 
-                        min="1" 
-                        max={endPage}
-                        value={startPage}
-                        onChange={(e) => setStartPage(parseInt(e.target.value) || 1)}
-                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      <label htmlFor="pdf-start-page" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        From page
+                      </label>
+                      <input
+                        id="pdf-start-page"
+                        type="number"
+                        min={1}
+                        max={numPages}
+                        value={startPageInput}
+                        onChange={(e) => setStartPageInput(e.target.value)}
+                        onBlur={() => clampPageInput('start')}
+                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-mono tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
                     <div className="flex-1">
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">To Page</label>
-                      <input 
-                        type="number" 
-                        min={startPage} 
+                      <label htmlFor="pdf-end-page" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        To page
+                      </label>
+                      <input
+                        id="pdf-end-page"
+                        type="number"
+                        min={1}
                         max={numPages}
-                        value={endPage}
-                        onChange={(e) => setEndPage(parseInt(e.target.value) || 1)}
-                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        value={endPageInput}
+                        onChange={(e) => setEndPageInput(e.target.value)}
+                        onBlur={() => clampPageInput('end')}
+                        className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-mono tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
                   </div>
                 </div>
               )}
-              
+
+              {fileCategory === 'image' && (
+                <div className="bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-xl space-y-2.5 border border-slate-200 dark:border-slate-700 text-xs">
+                  <div className="flex items-start gap-2 text-slate-600 dark:text-slate-300">
+                    <ShieldAlert className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+                    <p>
+                      {hasKeys && !preferOfflineOcr
+                        ? 'Image will be sent to Google Gemini Vision (via your API key pool) for accurate text extraction.'
+                        : `Offline OCR (${getTesseractLang().toUpperCase()}) runs locally on your device without uploading the image.`}
+                    </p>
+                  </div>
+                  {hasKeys && (
+                    <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={preferOfflineOcr}
+                        onChange={(e) => setPreferOfflineOcr(e.target.checked)}
+                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Keep image on device (use offline OCR instead)</span>
+                    </label>
+                  )}
+                </div>
+              )}
+
               {fileCategory === 'image' && ocrProgress && (
-                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-2 border border-slate-100 dark:border-slate-700">
+                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-2 border border-slate-200 dark:border-slate-700">
                   <div className="flex justify-between items-center text-xs">
                     <span className="font-medium text-slate-700 dark:text-slate-300">{ocrProgress.status}</span>
-                    {ocrProgress.progress > 0 && <span className="font-semibold text-indigo-600 dark:text-indigo-400">{ocrProgress.progress}%</span>}
+                    {ocrProgress.progress > 0 && (
+                      <span className="font-mono font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
+                        {ocrProgress.progress}%
+                      </span>
+                    )}
                   </div>
                   {ocrProgress.progress > 0 && (
                     <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5 overflow-hidden">
-                      <div className="bg-indigo-500 h-1.5 rounded-full transition-all duration-300" style={{ width: `${ocrProgress.progress}%` }}></div>
+                      <div
+                        className="bg-indigo-500 h-1.5 rounded-full transition-all duration-300"
+                        style={{ width: `${ocrProgress.progress}%` }}
+                      />
                     </div>
                   )}
+                </div>
+              )}
+
+              {hasExistingText && (
+                <div className="bg-amber-50/70 dark:bg-amber-900/15 border border-amber-200 dark:border-amber-800/40 rounded-xl p-3 space-y-2">
+                  <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                    Your editor already has text. How should we import?
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('replace')}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                        importMode === 'replace'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Replace Draft
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('append')}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                        importMode === 'append'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      Append to End
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
           )}
 
           {error && (
-            <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm rounded-lg border border-red-100 dark:border-red-900/50">
+            <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-xs sm:text-sm rounded-lg border border-red-200 dark:border-red-900/50">
               {error}
             </div>
           )}
         </div>
 
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 flex justify-end gap-3">
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex justify-end gap-3">
           <button
-            onClick={onClose}
-            disabled={isExtracting}
-            className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
+            type="button"
+            onClick={handleClose}
+            className="px-4 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
           >
-            Cancel
+            {isExtracting ? 'Stop & Cancel' : 'Cancel'}
           </button>
           <button
+            type="button"
             onClick={handleExtract}
             disabled={!file || isExtracting}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-indigo-600 shadow-md shadow-indigo-500/20"
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-indigo-600 shadow-sm"
           >
             {isExtracting ? (
               <>
@@ -294,7 +541,7 @@ export default function DocumentScannerModal({ isOpen, onClose, onExtract, apiKe
                 <span>Extracting...</span>
               </>
             ) : (
-              <span>Import Text</span>
+              <span>{hasExistingText && importMode === 'append' ? 'Append Text' : 'Import Text'}</span>
             )}
           </button>
         </div>

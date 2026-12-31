@@ -1,0 +1,73 @@
+body {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rich Text Editor Styles */
+.rich-text-editor {
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-y: auto;
+}
+
+.rich-text-editor:empty:before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  pointer-events: none;
+  display: block;
+}
+
+.dark .rich-text-editor:empty:before {
+  color: #64748b;
+}
+
+/* Scrollbar styling */
+.custom-scrollbar::-webkit-scrollbar,
+.rich-text-editor::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track,
+.rich-text-editor::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb,
+.rich-text-editor::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb,
+.dark .rich-text-editor::-webkit-scrollbar-thumb {
+  background-color: rgba(71, 85, 105, 0.8);
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover,
+.rich-text-editor::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(79, 70, 229, 0.55);
+}
+
+/* Inherit theme colors inside contentEditable without breaking dark mode */
+.rich-text-editor * {
+  background-color: transparent !important;
+  color: inherit !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  line-height: inherit !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
