@@ -28,6 +28,10 @@ import {
   Cpu,
   ChevronDown,
   ChevronUp,
+  SlidersHorizontal,
+  FileEdit,
+  Upload,
+  Gauge,
 } from 'lucide-react';
 import {
   VoiceOption,
@@ -52,11 +56,6 @@ import {
   DEFAULT_INTELLIGENCE_MODEL,
   getModelShortLabel,
   checkServerGeminiStatus,
-  KeyErrorInfo,
-  KeyPoolController,
-  isDailyQuotaError,
-  isInvalidKeyError,
-  parseRetryAfterMs,
 } from './services/geminiService';
 import { countEmotionTags, normalizeTagName, stripEmotionTags } from './data/emotionTags';
 import VoiceSelector from './components/VoiceSelector';
@@ -71,14 +70,15 @@ import DocumentScannerModal from './components/DocumentScannerModal';
 import HistoryModal from './components/HistoryModal';
 import HelpModal from './components/HelpModal';
 import ModelModal from './components/ModelModal';
-import AudioVisualizer from './components/AudioVisualizer';
+import TapeDeckVisualizer from './components/TapeDeckVisualizer';
 import StudioAudioPlayer from './components/StudioAudioPlayer';
-import { WORKER_CODE } from './workers/workerBlob';
+import { useAudioWorker } from './hooks/useAudioWorker';
+import { useKeyPool } from './hooks/useKeyPool';
 import { createSilentWavUrl, createWavBlobFromChunks, pcmToWav } from './utils/audioUtils';
+import { getCachedVoicePreview, setCachedVoicePreview } from './utils/previewCache';
 
 const MAX_CHARS = 500000;
 const CHUNK_SIZE = 3000;
-const RATE_WINDOW_MS = 60000;
 
 const STORAGE_KEYS = {
   API_KEYS: 'gemini_api_keys',
@@ -221,11 +221,8 @@ export default function App() {
     }
   });
 
-  // API Key State
-  const [apiKeys, setApiKeys] = useState<string[]>(initialKeysInfo.keys);
-  const [rememberKeys, setRememberKeys] = useState<boolean>(initialKeysInfo.remembered);
+  // API Key State (managed via useKeyPool below once rpmLimit is initialized)
   const [hasServerKey, setHasServerKey] = useState<boolean>(false);
-  const apiKeysRef = useRef<string[]>(initialKeysInfo.keys);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isDocumentScannerOpen, setIsDocumentScannerOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -270,17 +267,38 @@ export default function App() {
     return 9;
   });
 
-  // Rate Limiting & Cooldown Tracking Refs
-  const requestHistoryRef = useRef<Record<string, number[]>>({});
-  const modelCooldownRef = useRef<
-    Record<string, { until: number; reason: 'rate_limit' | 'daily_quota' | 'transient' }>
-  >({});
-  const invalidKeysRef = useRef<Record<string, number>>({});
-  const lastPickedKeyIndexRef = useRef<number>(-1);
-
   // Active Key Tracking
   const [activeKeyIndex, setActiveKeyIndex] = useState<number | null>(null);
-  const activeKeyRef = useRef<string | null>(null);
+
+  const keyPoolStorageKeys = useMemo(
+    () => ({
+      API_KEYS: STORAGE_KEYS.API_KEYS,
+      API_KEYS_SESSION: STORAGE_KEYS.API_KEYS_SESSION,
+      REMEMBER_KEYS: STORAGE_KEYS.REMEMBER_KEYS,
+    }),
+    []
+  );
+
+  const {
+    apiKeys,
+    apiKeysRef,
+    rememberKeys,
+    activeKeyRef,
+    saveApiKeys: handleSaveApiKeys,
+    disconnectApiKeys: handleDisconnectApiKey,
+    getBestKey,
+    createKeyPoolController,
+    getKeyProviderForUtility,
+    skipActiveKey,
+  } = useKeyPool({
+    initialKeys: initialKeysInfo.keys,
+    initialRemember: initialKeysInfo.remembered,
+    rpmLimit,
+    storageKeys: keyPoolStorageKeys,
+    onActiveKeyIndexChange: setActiveKeyIndex,
+  });
+
+  const { workerRpc } = useAudioWorker();
 
   // Content State (restored from localStorage)
   const [text, setText] = useState<string>(() => {
@@ -472,7 +490,10 @@ export default function App() {
   const activeAudioSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextAudioStartTimeRef = useRef<number>(0);
   const analyserRef = useRef<AnalyserNode | null>(null);
-  const workerRef = useRef<Worker | null>(null);
+  const segmentUrlsRef = useRef<string[]>([]);
+  const directorAbortRef = useRef<AbortController | null>(null);
+  const optimizerAbortRef = useRef<AbortController | null>(null);
+  const detectAbortRef = useRef<AbortController | null>(null);
   const statusRef = useRef<TTSStatus>(status);
   const isPreviewPausedRef = useRef<boolean>(isPreviewPaused);
 
@@ -623,30 +644,23 @@ export default function App() {
     }
   }, [allowModelFallback]);
 
-  // Initialize Worker from Blob
+  // Abort any in-flight intelligence requests and revoke segment URLs on unmount only
   useEffect(() => {
-    const blob = new Blob([WORKER_CODE], { type: 'application/javascript' });
-    const blobUrl = URL.createObjectURL(blob);
-    workerRef.current = new Worker(blobUrl);
-
     return () => {
-      workerRef.current?.terminate();
-      URL.revokeObjectURL(blobUrl);
+      directorAbortRef.current?.abort();
+      optimizerAbortRef.current?.abort();
+      detectAbortRef.current?.abort();
+      segmentUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      segmentUrlsRef.current = [];
     };
   }, []);
 
-  // Revoke audio URLs on change/unmount
+  // Revoke full-track audio URL on change/unmount
   useEffect(() => {
     return () => {
       if (audioUrl) URL.revokeObjectURL(audioUrl);
     };
   }, [audioUrl]);
-
-  useEffect(() => {
-    return () => {
-      segmentSummaries.forEach((seg) => URL.revokeObjectURL(seg.wavUrl));
-    };
-  }, [segmentSummaries]);
 
   const stopLiveMonitorAudio = useCallback(() => {
     activeAudioSourcesRef.current.forEach((src) => {
@@ -707,7 +721,7 @@ export default function App() {
   }, []);
 
   const updateEditorText = useCallback(
-    (nextText: string, clearUndo = false) => {
+    (nextText: string, clearUndo = false, preserveOptimization = false) => {
       const clamped = nextText.length > MAX_CHARS ? nextText.slice(0, MAX_CHARS) : nextText;
       if (nextText.length > MAX_CHARS) {
         setError(`Script trimmed to the maximum ${MAX_CHARS.toLocaleString()} characters.`);
@@ -716,6 +730,9 @@ export default function App() {
         editorRef.current.innerText = clamped;
       }
       setText(clamped);
+      if (!preserveOptimization) {
+        setOptimizationResult(null);
+      }
       if (clearUndo) {
         setUndoDraft(null);
       }
@@ -737,6 +754,9 @@ export default function App() {
         setError(`Maximum script length is ${MAX_CHARS.toLocaleString()} characters.`);
       } else {
         setText(raw);
+      }
+      if (optimizationResult) {
+        setOptimizationResult(null);
       }
       if (detectedSpeakers.length > 0) {
         setDetectedSpeakers([]);
@@ -871,6 +891,11 @@ export default function App() {
     [isTagView, text, updateEditorText]
   );
 
+  const handleCancelAutoTag = () => {
+    directorAbortRef.current?.abort();
+    directorAbortRef.current = null;
+  };
+
   const handleAutoTagEmotions = async () => {
     const currentText = (editorRef.current?.innerText ?? text).trim();
     if (!currentText) {
@@ -883,6 +908,10 @@ export default function App() {
       setIsApiModalOpen(true);
       return;
     }
+
+    directorAbortRef.current?.abort();
+    const controller = new AbortController();
+    directorAbortRef.current = controller;
 
     setIsTaggingEmotions(true);
     setError('');
@@ -903,7 +932,8 @@ export default function App() {
           intensity: emotionIntensity,
           model: intelligenceModel,
         },
-        poolController
+        poolController,
+        controller.signal
       );
 
       setPreEmotionDraft(currentText);
@@ -914,10 +944,22 @@ export default function App() {
         `${result.characterRead} (${result.tagCount} ${result.tagCount === 1 ? 'cue' : 'cues'})`
       );
     } catch (err: any) {
-      setError(err?.message || 'Failed to add emotion tags.');
+      if (err?.message === 'Generation cancelled.') {
+        setDirectorNote('Emotion directing cancelled.');
+      } else {
+        setError(err?.message || 'Failed to add emotion tags.');
+      }
     } finally {
+      if (directorAbortRef.current === controller) {
+        directorAbortRef.current = null;
+      }
       setIsTaggingEmotions(false);
     }
+  };
+
+  const handleCancelOptimize = () => {
+    optimizerAbortRef.current?.abort();
+    optimizerAbortRef.current = null;
   };
 
   const handleOptimizeScript = async () => {
@@ -932,6 +974,10 @@ export default function App() {
       setIsApiModalOpen(true);
       return;
     }
+
+    optimizerAbortRef.current?.abort();
+    const controller = new AbortController();
+    optimizerAbortRef.current = controller;
 
     setIsOptimizingScript(true);
     setError('');
@@ -949,17 +995,23 @@ export default function App() {
           characterStyle: instruction.trim(),
           model: intelligenceModel,
         },
-        poolController
+        poolController,
+        controller.signal
       );
 
       setOptimizationResult(result);
       setPreEmotionDraft(null);
       setUndoDraft(null);
-      updateEditorText(result.voTtsFinal, false);
+      updateEditorText(result.voTtsFinal, false, true);
       setIsTagView(countEmotionTags(result.voTtsFinal) > 0);
     } catch (err: any) {
-      setError(err?.message || 'Failed to optimize script.');
+      if (err?.message !== 'Generation cancelled.') {
+        setError(err?.message || 'Failed to optimize script.');
+      }
     } finally {
+      if (optimizerAbortRef.current === controller) {
+        optimizerAbortRef.current = null;
+      }
       setIsOptimizingScript(false);
     }
   };
@@ -1012,269 +1064,9 @@ export default function App() {
     }
   };
 
-  const resetKeyHealth = useCallback(() => {
-    requestHistoryRef.current = {};
-    modelCooldownRef.current = {};
-    invalidKeysRef.current = {};
-    lastPickedKeyIndexRef.current = -1;
-  }, []);
-
-  const handleSaveApiKeys = (keys: string[], rememberInBrowser: boolean) => {
-    setApiKeys(keys);
-    apiKeysRef.current = keys;
-    resetKeyHealth();
-    setRememberKeys(rememberInBrowser);
-    try {
-      localStorage.setItem(STORAGE_KEYS.REMEMBER_KEYS, String(rememberInBrowser));
-      if (rememberInBrowser) {
-        localStorage.setItem(STORAGE_KEYS.API_KEYS, JSON.stringify(keys));
-        sessionStorage.removeItem(STORAGE_KEYS.API_KEYS_SESSION);
-      } else {
-        sessionStorage.setItem(STORAGE_KEYS.API_KEYS_SESSION, JSON.stringify(keys));
-        localStorage.removeItem(STORAGE_KEYS.API_KEYS);
-      }
-    } catch {
-      // ignore storage issues
-    }
-  };
-
-  const handleDisconnectApiKey = () => {
-    setApiKeys([]);
-    apiKeysRef.current = [];
-    resetKeyHealth();
-    try {
-      localStorage.removeItem(STORAGE_KEYS.API_KEYS);
-      sessionStorage.removeItem(STORAGE_KEYS.API_KEYS_SESSION);
-    } catch {
-      // ignore
-    }
-  };
-
-  const workerRpc = useCallback((type: string, payload: any, transfer?: Transferable[]): Promise<any> => {
-    return new Promise((resolve, reject) => {
-      if (!workerRef.current) return reject(new Error('Audio worker not initialized'));
-
-      const id = Math.random().toString(36).substring(2, 11);
-
-      const handler = (e: MessageEvent) => {
-        if (e.data.id === id) {
-          workerRef.current?.removeEventListener('message', handler);
-          if (e.data.type === 'ERROR') {
-            reject(new Error(e.data.payload));
-          } else {
-            resolve(e.data.payload);
-          }
-        }
-      };
-
-      workerRef.current.addEventListener('message', handler);
-      workerRef.current.postMessage({ type, payload, id }, transfer || []);
-    });
-  }, []);
-
-  // --- SMART KEY POOL LOGIC ---
-  const getCooldownKey = (key: string, modelId?: string) => `${modelId || '*'}::${key}`;
-
-  const getKeyStatus = useCallback(
-    (key: string, index: number, now: number, modelId?: string) => {
-      if (!requestHistoryRef.current[key]) {
-        requestHistoryRef.current[key] = [];
-      }
-      requestHistoryRef.current[key] = requestHistoryRef.current[key].filter(
-        (timestamp) => now - timestamp < RATE_WINDOW_MS
-      );
-      const history = requestHistoryRef.current[key];
-      const count = history.length;
-
-      let rpmWait = 0;
-      if (count >= rpmLimit) {
-        const oldestRequestTime = history[0];
-        const timeSinceOldest = now - oldestRequestTime;
-        rpmWait = Math.max(0, RATE_WINDOW_MS - timeSinceOldest + 1000);
-      }
-
-      // Invalid/auth-rejected keys are blocked globally
-      const invalidUntil = invalidKeysRef.current[key] || 0;
-      if (invalidUntil > now) {
-        return {
-          key,
-          index,
-          waitTime: invalidUntil - now,
-          count,
-          reason: 'invalid' as const,
-        };
-      }
-
-      // Check both global skip ('*') and model-specific cooldown
-      let cooldownWait = 0;
-      let cooldownReason: 'rate_limit' | 'daily_quota' | 'transient' | null = null;
-      const entries = [
-        { k: getCooldownKey(key, '*'), entry: modelCooldownRef.current[getCooldownKey(key, '*')] },
-        ...(modelId
-          ? [{ k: getCooldownKey(key, modelId), entry: modelCooldownRef.current[getCooldownKey(key, modelId)] }]
-          : []),
-      ];
-      for (const { k, entry } of entries) {
-        if (!entry) continue;
-        if (entry.until <= now) {
-          delete modelCooldownRef.current[k];
-          continue;
-        }
-        const remaining = entry.until - now;
-        if (remaining > cooldownWait) {
-          cooldownWait = remaining;
-          cooldownReason = entry.reason;
-        }
-      }
-
-      const waitTime = Math.max(rpmWait, cooldownWait);
-      const reason =
-        cooldownWait >= rpmWait && cooldownReason
-          ? cooldownReason
-          : rpmWait > 0
-          ? ('rpm' as const)
-          : ('ready' as const);
-
-      return { key, index, waitTime, count, reason };
-    },
-    [rpmLimit]
-  );
-
-  const getBestKey = useCallback(
-    (modelId?: string) => {
-      const keys = apiKeysRef.current;
-      if (keys.length === 0) return null;
-
-      const now = Date.now();
-      const total = keys.length;
-      const lastIdx = lastPickedKeyIndexRef.current;
-      const statuses = keys.map((k, idx) => getKeyStatus(k, idx, now, modelId));
-
-      const rank = (reason: string) => {
-        if (reason === 'ready') return 0;
-        if (reason === 'transient' || reason === 'rate_limit' || reason === 'rpm') return 1;
-        if (reason === 'daily_quota') return 2;
-        return 3; // invalid
-      };
-
-      const roundRobinDistance = (idx: number) => (idx - lastIdx - 1 + total) % total;
-
-      statuses.sort((a, b) => {
-        const readyA = a.waitTime === 0 ? 0 : 1;
-        const readyB = b.waitTime === 0 ? 0 : 1;
-        if (readyA !== readyB) return readyA - readyB;
-
-        const rA = rank(a.reason);
-        const rB = rank(b.reason);
-        if (rA !== rB) return rA - rB;
-
-        if (a.waitTime !== b.waitTime) return a.waitTime - b.waitTime;
-        if (a.count !== b.count) return a.count - b.count;
-        return roundRobinDistance(a.index) - roundRobinDistance(b.index);
-      });
-
-      return statuses[0];
-    },
-    [getKeyStatus]
-  );
-
-  const recordKeyUsage = useCallback((key: string) => {
-    if (!requestHistoryRef.current[key]) requestHistoryRef.current[key] = [];
-    requestHistoryRef.current[key].push(Date.now());
-  }, []);
-
-  const reportKeyError = useCallback((key: string, info: KeyErrorInfo, modelId?: string) => {
-    if (!key) return;
-    const now = Date.now();
-    if (info.isInvalidKey || info.status === 401 || info.status === 403) {
-      invalidKeysRef.current[key] = now + 60 * 60 * 1000;
-      return;
-    }
-    if (info.isDailyQuota) {
-      modelCooldownRef.current[getCooldownKey(key, modelId)] = {
-        until: now + 30 * 60 * 1000,
-        reason: 'daily_quota',
-      };
-      return;
-    }
-    if (info.status === 503) {
-      modelCooldownRef.current[getCooldownKey(key, modelId)] = {
-        until: now + 10 * 1000,
-        reason: 'transient',
-      };
-      return;
-    }
-    // Standard 429 RPM rate limit
-    const waitMs = Math.min(120 * 1000, Math.max(info.retryAfterMs ?? 20 * 1000, 5000));
-    modelCooldownRef.current[getCooldownKey(key, modelId)] = {
-      until: now + waitMs,
-      reason: 'rate_limit',
-    };
-  }, []);
-
-  const reportKeySuccess = useCallback((key: string, modelId?: string) => {
-    if (!key) return;
-    delete invalidKeysRef.current[key];
-    delete modelCooldownRef.current[getCooldownKey(key, modelId)];
-    delete modelCooldownRef.current[getCooldownKey(key, '*')];
-  }, []);
-
-  const createKeyPoolController = useCallback(
-    (defaultModelId?: string): KeyPoolController => ({
-      getPoolSize: () => apiKeysRef.current.length,
-      getKeyLabel: (key: string) => {
-        const idx = apiKeysRef.current.indexOf(key);
-        return idx !== -1 ? `Key ${idx + 1}/${apiKeysRef.current.length}` : 'Key';
-      },
-      getKey: (peek: boolean = false, modelId?: string) => {
-        if (apiKeysRef.current.length === 0) return '';
-        const best = getBestKey(modelId || defaultModelId);
-        if (!best) throw new Error('No API keys available.');
-
-        if (!peek) {
-          lastPickedKeyIndexRef.current = best.index;
-          if (activeKeyRef.current !== best.key) {
-            activeKeyRef.current = best.key;
-            setActiveKeyIndex(best.index + 1);
-          }
-          recordKeyUsage(best.key);
-        }
-        return best.key;
-      },
-      reportError: (key: string, info: KeyErrorInfo, modelId?: string) => {
-        reportKeyError(key, info, modelId || defaultModelId);
-      },
-      reportSuccess: (key: string, modelId?: string) => {
-        reportKeySuccess(key, modelId || defaultModelId);
-      },
-    }),
-    [getBestKey, recordKeyUsage, reportKeyError, reportKeySuccess]
-  );
-
-  const getKeyForUtilityRequest = useCallback((): string | null => {
-    const best = getBestKey();
-    if (!best) return null;
-    lastPickedKeyIndexRef.current = best.index;
-    recordKeyUsage(best.key);
-    return best.key;
-  }, [getBestKey, recordKeyUsage]);
-
   const handleSkipKey = () => {
-    const currentKey = activeKeyRef.current;
-    if (!currentKey) return;
-
-    const now = Date.now();
-    requestHistoryRef.current[currentKey] = [];
-    for (let i = 0; i < rpmLimit + 1; i++) {
-      requestHistoryRef.current[currentKey].push(now);
-    }
-    // Put key on a real 60s global cooldown so rotation immediately advances past it
-    modelCooldownRef.current[getCooldownKey(currentKey, '*')] = {
-      until: now + 60 * 1000,
-      reason: 'rate_limit',
-    };
-
-    const currentIdx = apiKeysRef.current.indexOf(currentKey) + 1;
+    const currentIdx = skipActiveKey();
+    if (!currentIdx) return;
     setProgressMessage(`Skipping Key ${currentIdx}/${apiKeysRef.current.length}... switching...`);
   };
 
@@ -1330,22 +1122,18 @@ export default function App() {
       // Fall through cleanly to cache or live Gemini synthesis
     }
 
-    const legacyCacheKey = `preview_sample_${ttsModel}_${voiceName}`;
+    const cacheKey = `preview_sample_v2_${ttsModel}_${voiceName}`;
+    // Clean up legacy localStorage audio preview entries if present
     try {
-      localStorage.removeItem(legacyCacheKey);
+      localStorage.removeItem(`preview_sample_${ttsModel}_${voiceName}`);
+      localStorage.removeItem(cacheKey);
     } catch {
       // ignore storage access issues
     }
-    const cacheKey = `preview_sample_v2_${ttsModel}_${voiceName}`;
-    const cachedBase64 = localStorage.getItem(cacheKey);
 
-    if (cachedBase64) {
-      const binaryString = atob(cachedBase64);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const blob = new Blob([bytes], { type: 'audio/wav' });
+    const cachedWavBuffer = await getCachedVoicePreview(cacheKey);
+    if (cachedWavBuffer) {
+      const blob = new Blob([cachedWavBuffer], { type: 'audio/wav' });
       return URL.createObjectURL(blob);
     }
 
@@ -1377,18 +1165,7 @@ export default function App() {
     }
     const wavBuffer = pcmToWav(bytes.buffer as ArrayBuffer);
 
-    const wavUint8 = new Uint8Array(wavBuffer);
-    let binary = '';
-    for (let i = 0; i < wavUint8.byteLength; i++) {
-      binary += String.fromCharCode(wavUint8[i]);
-    }
-    const wavBase64 = btoa(binary);
-
-    try {
-      localStorage.setItem(cacheKey, wavBase64);
-    } catch {
-      // ignore full storage
-    }
+    await setCachedVoicePreview(cacheKey, wavBuffer);
 
     const blob = new Blob([wavBuffer], { type: 'audio/wav' });
     return URL.createObjectURL(blob);
@@ -1504,6 +1281,11 @@ export default function App() {
   }, [selectedVoice, text]);
 
   // --- SPEAKER DETECTION ---
+  const handleCancelDetectSpeakers = () => {
+    detectAbortRef.current?.abort();
+    detectAbortRef.current = null;
+  };
+
   const handleDetectSpeakers = async (): Promise<SpeakerSegment[] | null> => {
     const currentText = (editorRef.current?.innerText ?? text).trim();
     if (!currentText) {
@@ -1517,59 +1299,22 @@ export default function App() {
       return null;
     }
 
+    detectAbortRef.current?.abort();
+    const controller = new AbortController();
+    detectAbortRef.current = controller;
+
     setIsDetecting(true);
     setError('');
     setSpeakersStaleNotice(false);
 
     try {
-      const poolSize = apiKeysRef.current.length;
-      const maxTries = Math.max(1, poolSize);
-      let segments: SpeakerSegment[] | null = null;
-      let lastErr: any;
-
-      for (let attempt = 0; attempt < maxTries; attempt++) {
-        const keyData = poolSize > 0 ? getBestKey(intelligenceModel) : null;
-        const keyToUse = keyData ? keyData.key : '';
-        if (keyToUse && keyData) {
-          lastPickedKeyIndexRef.current = keyData.index;
-          recordKeyUsage(keyToUse);
-        }
-        try {
-          segments = await detectSpeakers(currentText, keyToUse, undefined, intelligenceModel);
-          if (keyToUse) reportKeySuccess(keyToUse, intelligenceModel);
-          break;
-        } catch (err: any) {
-          lastErr = err;
-          const msg = String(err?.message || '');
-          const statusCode = err?.status;
-          if (
-            keyToUse &&
-            (statusCode === 429 ||
-              statusCode === 503 ||
-              statusCode === 401 ||
-              statusCode === 403 ||
-              msg.includes('429') ||
-              msg.includes('RESOURCE_EXHAUSTED'))
-          ) {
-            reportKeyError(
-              keyToUse,
-              {
-                status: statusCode,
-                message: msg,
-                retryAfterMs: parseRetryAfterMs(msg),
-                isDailyQuota: isDailyQuotaError(msg),
-                isInvalidKey: isInvalidKeyError(statusCode, msg),
-              },
-              intelligenceModel
-            );
-            continue;
-          }
-          throw err;
-        }
-      }
-      if (!segments) {
-        throw lastErr || new Error('Failed to detect speakers.');
-      }
+      const poolController = createKeyPoolController(intelligenceModel);
+      const segments = await detectSpeakers(
+        currentText,
+        apiKeysRef.current.length > 0 ? poolController : '',
+        controller.signal,
+        intelligenceModel
+      );
       setDetectedSpeakers(segments);
 
       const uniqueSpeakers: string[] = Array.from(new Set(segments.map((s) => s.speaker)));
@@ -1581,9 +1326,14 @@ export default function App() {
       setIsMultiSpeaker(true);
       return segments;
     } catch (err: any) {
-      setError(err?.message || 'Failed to detect speakers.');
+      if (err?.message !== 'Generation cancelled.') {
+        setError(err?.message || 'Failed to detect speakers.');
+      }
       return null;
     } finally {
+      if (detectAbortRef.current === controller) {
+        detectAbortRef.current = null;
+      }
       setIsDetecting(false);
     }
   };
@@ -1663,9 +1413,10 @@ export default function App() {
       activeSegments = freshSegments;
     }
 
-    // Clean previous URLs and buffers
+    // Clean previous URLs and buffers (explicitly revoking tracked segment blob URLs)
     if (audioUrl) URL.revokeObjectURL(audioUrl);
-    segmentSummaries.forEach((seg) => URL.revokeObjectURL(seg.wavUrl));
+    segmentUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    segmentUrlsRef.current = [];
     setAudioUrl(null);
     setSegmentSummaries([]);
     setShowSegmentsList(false);
@@ -1835,6 +1586,7 @@ export default function App() {
 
         const segBlob = createWavBlobFromChunks([pcmUint8], 24000);
         const segUrl = URL.createObjectURL(segBlob);
+        segmentUrlsRef.current.push(segUrl);
         builtSegments.push({
           index: i + 1,
           voice: chunk.voice,
@@ -1917,777 +1669,863 @@ export default function App() {
     <div className={isDarkMode ? 'dark' : ''}>
       <audio ref={silentAudioRef} id="background-audio" loop playsInline src={silentWavUrl || undefined} />
 
-      <div className="min-h-screen studio-bench text-slate-900 dark:text-slate-100 transition-colors duration-200">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5">
-          {/* Top Console Strip */}
-          <header className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-200 dark:border-slate-800/90">
-            <div className="flex items-center gap-3 min-w-0">
+      <div className="min-h-screen flex flex-col booth-surface text-[var(--studio-ink)] transition-colors duration-200">
+        {/* Top Studio Bar: crisp macOS-style toolbar with unmistakable icon buttons */}
+        <header className="sticky top-0 z-30 w-full px-4 sm:px-6 py-3 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)]/85 backdrop-blur-md flex items-center justify-between gap-4 shrink-0">
+          {/* Zone 1: Status lamp + wordmark */}
+          <div className="flex items-center gap-3 min-w-0 shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-[var(--studio-accent)] text-white flex items-center justify-center shadow-xs shrink-0">
+              <Radio className="w-4 h-4" />
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-[var(--studio-ink)] whitespace-nowrap shrink-0">
+                Tiwary Voice Studio
+              </h1>
               <span
                 aria-hidden="true"
-                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-all ${
+                className={`w-2 h-2 rounded-full shrink-0 transition-all duration-300 ${
                   isGenerating
-                    ? 'bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)] animate-pulse'
+                    ? 'bg-[var(--studio-tally)] shadow-[0_0_8px_rgba(229,72,77,0.85)]'
                     : status === TTSStatus.SUCCESS
-                    ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.6)]'
-                    : 'bg-blue-600 dark:bg-cyan-400'
+                    ? 'bg-[var(--studio-ready)]'
+                    : 'bg-[var(--studio-btn-border)]'
                 }`}
+                title={isGenerating ? 'Recording live' : status === TTSStatus.SUCCESS ? 'Audio ready' : 'Standby'}
               />
-              <div className="min-w-0 flex items-center gap-2.5">
-                <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-950 dark:text-white truncate">
-                  Tiwary Voice Studio
-                </h1>
-              </div>
             </div>
+          </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          {/* Zone 2: Tactile bordered toolbar buttons with icons */}
+          <nav
+            aria-label="Studio tools"
+            className="hidden md:flex items-center gap-2 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => setIsModelsOpen(true)}
+              aria-label="Choose Google AI models"
+              title={`Speech: ${ttsModel} · OCR: ${intelligenceModel}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              <Cpu className="w-3.5 h-3.5 text-[var(--studio-accent-text)]" />
+              <span>Models</span>
+              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-[var(--studio-well)] text-[var(--studio-ink-muted)]">
+                {getModelShortLabel(ttsModel)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsHistoryOpen(true)}
+              aria-label="Open recent scripts"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              <History className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <span>History</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              aria-label="Settings and RPM limits"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              <Settings className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <span>Settings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsHelpOpen(true)}
+              aria-label="How this app works"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <span>Guide</span>
+            </button>
+          </nav>
+
+          {/* Zone 3: Mobile icons + API key button + theme toggle */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex md:hidden items-center gap-1">
               <button
                 type="button"
                 onClick={() => setIsModelsOpen(true)}
                 aria-label="Choose Google AI models"
-                title={`Speech: ${ttsModel} · OCR: ${intelligenceModel}`}
-                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400/70 text-xs font-bold transition-colors whitespace-nowrap"
+                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] shadow-xs"
               >
-                <Cpu className="w-4 h-4 text-blue-700 dark:text-cyan-400" />
-                <span className="hidden sm:inline font-mono">{getModelShortLabel(ttsModel)}</span>
+                <Cpu className="w-4 h-4" />
               </button>
-
               <button
                 type="button"
                 onClick={() => setIsHistoryOpen(true)}
                 aria-label="Open recent scripts"
-                title="Recent Scripts"
-                className="p-2 sm:px-3 min-w-[40px] min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 text-xs font-bold transition-colors whitespace-nowrap"
+                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] shadow-xs"
               >
                 <History className="w-4 h-4" />
-                <span className="hidden md:inline">History</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen(true)}
                 aria-label="Settings and RPM limits"
-                title="Settings & Limits"
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
+                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] shadow-xs"
               >
                 <Settings className="w-4 h-4" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => setIsApiModalOpen(true)}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] rounded-xl border text-xs font-bold transition-colors whitespace-nowrap ${
-                  hasAnyApiAccess
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 border-blue-700 dark:border-cyan-500 text-white dark:text-slate-950'
-                }`}
-              >
-                {keyCount > 0 ? (
-                  keyCount > 1 ? (
-                    <Layers className="w-4 h-4" />
-                  ) : (
-                    <Check className="w-4 h-4" />
-                  )
-                ) : hasServerKey ? (
-                  <Check className="w-4 h-4" />
-                ) : (
-                  <Key className="w-4 h-4" />
-                )}
-                <span>
-                  {keyCount > 0
-                    ? isRateLimit
-                      ? 'Add Keys'
-                      : `${keyCount} Key${keyCount > 1 ? 's' : ''}`
-                    : hasServerKey
-                    ? 'API Ready'
-                    : 'Connect API'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsDarkMode(!isDarkMode)}
-                aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                title={isDarkMode ? 'Daylight studio' : 'Obsidian booth'}
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
-              >
-                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-
               <button
                 type="button"
                 onClick={() => setIsHelpOpen(true)}
                 aria-label="How this app works"
-                title="Studio guide"
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors"
+                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] shadow-xs"
               >
                 <HelpCircle className="w-4 h-4" />
               </button>
             </div>
-          </header>
 
-          <main className="flex flex-col lg:grid lg:grid-cols-12 gap-5 lg:items-start">
-            {/* Left Studio Margin Rail: Cast, Language & Multi-Speaker */}
-            <aside className="lg:col-span-4 order-2 lg:order-1">
-              <div className="bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] rounded-2xl p-4 sm:p-5 space-y-5 shadow-sm">
-                <VoiceSelector
-                  voices={VOICES}
-                  selectedVoice={selectedVoice}
-                  onSelect={setSelectedVoice}
+            <button
+              type="button"
+              onClick={() => setIsApiModalOpen(true)}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
+                hasAnyApiAccess
+                  ? 'border border-[var(--studio-ready)]/40 bg-[var(--studio-ready-soft)] text-[var(--studio-ready)] hover:bg-[var(--studio-ready)]/18'
+                  : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white border border-transparent'
+              }`}
+            >
+              {keyCount > 0 ? (
+                keyCount > 1 ? (
+                  <Layers className="w-3.5 h-3.5" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )
+              ) : hasServerKey ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Key className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {keyCount > 0
+                  ? isRateLimit
+                    ? 'Add Keys'
+                    : `${keyCount} Key${keyCount > 1 ? 's' : ''}`
+                  : hasServerKey
+                  ? 'API Ready'
+                  : 'Connect API'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsDarkMode(!isDarkMode)}
+              aria-label={isDarkMode ? 'Switch to Studio Daylight light mode' : 'Switch to Pro Obsidian dark mode'}
+              title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
+            >
+              {isDarkMode ? <Sun className="w-4 h-4 text-[var(--studio-brass)]" /> : <Moon className="w-4 h-4 text-[var(--studio-accent-text)]" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Main Modular Studio Workspace: clear elevated cards with breathing room */}
+        <main className="flex-1 w-full max-w-[1600px] mx-auto p-3 sm:p-5 flex flex-col lg:grid lg:grid-cols-[320px_minmax(0,1fr)] gap-4 min-h-0">
+          {/* Left Studio Rail: 3 distinct module cards */}
+          <aside className="order-2 lg:order-1 flex flex-col gap-4">
+            {/* Module 1: Voice Cast */}
+            <div className="studio-card rounded-2xl p-4">
+              <VoiceSelector
+                voices={VOICES}
+                selectedVoice={selectedVoice}
+                onSelect={setSelectedVoice}
+                disabled={isGenerating}
+                onPlayPreview={handleVoicePreview}
+                stopSignal={stopPreviewToken}
+                onAuditionStart={() => {
+                  stopLiveMonitorAudio();
+                  if (audioRef.current && !audioRef.current.paused) {
+                    audioRef.current.pause();
+                  }
+                }}
+              />
+            </div>
+
+            {/* Module 2: Language & Accent */}
+            <div className="studio-card rounded-2xl p-4">
+              <LanguageSelector
+                selectedLanguage={selectedLanguage}
+                onSelect={setSelectedLanguage}
+                disabled={isGenerating}
+              />
+            </div>
+
+            {/* Module 3: Multi-Speaker Casting */}
+            <div className="studio-card rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
+                    <Users className="w-3.5 h-3.5" />
+                  </div>
+                  <h2 className="text-sm font-semibold text-[var(--studio-ink)] truncate">
+                    Multi-Speaker
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isMultiSpeaker}
+                  aria-label="Toggle Multi-Speaker Casting"
+                  onClick={() => setIsMultiSpeaker(!isMultiSpeaker)}
                   disabled={isGenerating}
-                  onPlayPreview={handleVoicePreview}
-                  stopSignal={stopPreviewToken}
-                  onAuditionStart={() => {
-                    stopLiveMonitorAudio();
-                    if (audioRef.current && !audioRef.current.paused) {
-                      audioRef.current.pause();
-                    }
-                  }}
-                />
+                  className="min-w-[44px] min-h-[34px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] rounded-lg"
+                >
+                  <span
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                      isMultiSpeaker
+                        ? 'bg-[var(--studio-accent)]'
+                        : 'bg-[var(--studio-btn-border)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        isMultiSpeaker ? 'translate-x-5.5' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
 
-                <div className="h-px bg-slate-200 dark:bg-slate-800" />
-
-                <LanguageSelector
-                  selectedLanguage={selectedLanguage}
-                  onSelect={setSelectedLanguage}
-                  disabled={isGenerating}
-                />
-
-                <div className="h-px bg-slate-200 dark:bg-slate-800" />
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono flex items-center gap-2">
-                      <Users className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400" />
-                      <span>Multi-Speaker Casting</span>
-                    </h3>
+              {isMultiSpeaker && (
+                <div className="pt-3 border-t border-[var(--studio-rule)] space-y-3">
+                  <div className="flex gap-2">
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={isMultiSpeaker}
-                      aria-label="Toggle Multi-Speaker Casting"
-                      onClick={() => setIsMultiSpeaker(!isMultiSpeaker)}
+                      onClick={() => (isDetecting ? handleCancelDetectSpeakers() : handleDetectSpeakers())}
                       disabled={isGenerating}
-                      className="min-w-[44px] min-h-[40px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-cyan-400 rounded-lg"
+                      className="flex-1 min-h-[38px] flex items-center justify-center gap-1.5 bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white text-xs font-semibold py-2 px-3 rounded-xl shadow-xs transition-all active:scale-[0.98] disabled:opacity-50"
                     >
-                      <span
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                          isMultiSpeaker ? 'bg-blue-700 dark:bg-cyan-500' : 'bg-slate-300 dark:bg-slate-700'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                            isMultiSpeaker ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </span>
+                      {isDetecting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Wand2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isDetecting ? 'Cancel' : 'Detect Speakers'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateEditorText(DIALOGUE_SAMPLE, false)}
+                      disabled={isGenerating || isDetecting}
+                      className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] hover:bg-[var(--studio-btn-hover)] text-xs font-semibold text-[var(--studio-ink)] rounded-xl shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
+                      title="Load a sample multi-speaker dialogue script"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                      <span>Sample</span>
                     </button>
                   </div>
 
-                  {isMultiSpeaker && (
-                    <div className="bg-slate-50 dark:bg-[#070A11] rounded-xl p-3.5 border border-slate-200 dark:border-slate-800 space-y-3">
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleDetectSpeakers()}
-                          disabled={isGenerating || isDetecting}
-                          className="flex-1 min-h-[40px] flex items-center justify-center gap-2 bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 text-xs font-bold py-2 px-3 rounded-lg transition-colors disabled:opacity-50"
-                        >
-                          {isDetecting ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Wand2 className="w-4 h-4" />
-                          )}
-                          <span>{isDetecting ? 'Detecting...' : 'Detect Speakers'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateEditorText(DIALOGUE_SAMPLE, false)}
-                          disabled={isGenerating || isDetecting}
-                          className="px-3 py-2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 text-xs font-bold text-slate-700 dark:text-slate-200 rounded-lg transition-colors whitespace-nowrap"
-                          title="Load a sample multi-speaker dialogue script"
-                        >
-                          Load Dialogue
-                        </button>
-                      </div>
+                  {speakersStaleNotice && (
+                    <p className="text-xs text-[var(--studio-brass)] bg-[var(--studio-brass)]/10 border border-[var(--studio-brass)]/25 rounded-lg px-2.5 py-2">
+                      Script changed — detect speakers again before recording.
+                    </p>
+                  )}
 
-                      {speakersStaleNotice && (
-                        <p className="text-xs text-amber-800 dark:text-amber-300">
-                          Script changed — click Detect Speakers before generating to use updated lines.
-                        </p>
-                      )}
-
-                      {detectedSpeakers.length > 0 && (
-                        <div className="space-y-2.5 pt-1">
-                          <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Assigned Voices ({detectedSpeakers.length} lines)
-                          </p>
-                          {(Array.from(new Set(detectedSpeakers.map((s) => s.speaker))) as string[]).map(
-                            (speaker) => (
-                              <div key={speaker} className="flex items-center justify-between gap-3">
-                                <span
-                                  className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate w-1/2"
-                                  title={speaker}
-                                >
-                                  {speaker}
-                                </span>
-                                <select
-                                  aria-label={`Voice for ${speaker}`}
-                                  value={speakerVoiceMap[speaker] || selectedVoice}
-                                  onChange={(e) =>
-                                    setSpeakerVoiceMap((prev) => ({
-                                      ...prev,
-                                      [speaker]: e.target.value,
-                                    }))
-                                  }
-                                  disabled={isGenerating}
-                                  className="w-1/2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-lg text-xs px-2.5 py-2 focus:ring-2 focus:ring-blue-600/30 dark:focus:ring-cyan-400/30 focus:border-blue-600 dark:focus:border-cyan-400 outline-none text-slate-800 dark:text-slate-200"
-                                >
-                                  {VOICES.map((v) => (
-                                    <option key={v.name} value={v.name}>
-                                      {v.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            )
-                          )}
-                        </div>
+                  {detectedSpeakers.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      {(Array.from(new Set(detectedSpeakers.map((s) => s.speaker))) as string[]).map(
+                        (speaker) => (
+                          <div
+                            key={speaker}
+                            className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+                          >
+                            <span
+                              className="text-xs font-semibold text-[var(--studio-ink)] truncate w-1/2 pl-1"
+                              title={speaker}
+                            >
+                              {speaker}
+                            </span>
+                            <select
+                              aria-label={`Voice for ${speaker}`}
+                              value={speakerVoiceMap[speaker] || selectedVoice}
+                              onChange={(e) =>
+                                setSpeakerVoiceMap((prev) => ({
+                                  ...prev,
+                                  [speaker]: e.target.value,
+                                }))
+                              }
+                              disabled={isGenerating}
+                              className="w-1/2 min-h-[34px] bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] rounded-lg text-xs font-semibold px-2 py-1 focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 text-[var(--studio-ink)]"
+                            >
+                              {VOICES.map((v) => (
+                                <option key={v.name} value={v.name}>
+                                  {v.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )
                       )}
                     </div>
                   )}
                 </div>
+              )}
+            </div>
 
-                {/* Single clean hardware/rate readout */}
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                  <span>Pool · {rpmLimit} RPM/key</span>
-                  <span className="truncate">OCR · {intelligenceModel}</span>
+            {/* Quiet studio spec strip */}
+            <div className="studio-card rounded-2xl px-4 py-3 flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-[var(--studio-ink-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5" />
+                <span>{rpmLimit} RPM/key</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <Cpu className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{getModelShortLabel(intelligenceModel)}</span>
+              </span>
+            </div>
+          </aside>
+
+          {/* Primary Workspace Column: 3 clearly separated modules */}
+          <div className="order-1 lg:order-2 flex flex-col gap-4 min-w-0">
+            {/* Module A: Voice Direction & Delivery Style */}
+            <section
+              aria-label="Voice Direction and Delivery Style"
+              className="studio-card rounded-2xl p-4 sm:p-5 space-y-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-[var(--studio-ink)]">
+                      Voice Direction &amp; Delivery Style
+                    </h2>
+                    <p className="text-xs text-[var(--studio-ink-muted)]">
+                      Pick a category below to browse matching tone &amp; persona profiles
+                    </p>
+                  </div>
+                </div>
+
+                {/* Clear bordered prompt expand button */}
+                {(instruction.length > 60 || instruction.includes('\n')) && (
+                  <button
+                    type="button"
+                    onClick={() => setIsDirectionExpanded((prev) => !prev)}
+                    aria-expanded={isDirectionExpanded}
+                    aria-label={isDirectionExpanded ? 'Collapse style prompt' : 'Expand full style prompt'}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-colors"
+                  >
+                    <span>{isDirectionExpanded ? 'Collapse Prompt' : 'View Full Prompt'}</span>
+                    {isDirectionExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
+
+              <textarea
+                rows={isDirectionExpanded ? 6 : 2}
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                placeholder="Write custom voice direction (e.g. 'Warm documentary host, unhurried pauses...')"
+                aria-label="Style direction instruction"
+                disabled={isGenerating}
+                className="w-full min-h-[56px] rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] px-3.5 py-2.5 text-sm text-[var(--studio-ink)] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)] placeholder:text-[var(--studio-ink-muted)] custom-scrollbar resize-y"
+              />
+
+              {/* Connected Category Tabs + Preset Buttons */}
+              <StylePresets
+                categories={VOICE_STYLE_CATEGORIES}
+                presets={VOICE_STYLE_PRESETS}
+                userPresets={userPrompts}
+                selectedInstruction={instruction}
+                onSelect={setInstruction}
+                onSaveUserPreset={(input: SaveUserPromptInput) => {
+                  const savedId =
+                    input.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                  const entry: PresetOption = {
+                    id: savedId,
+                    label: input.label,
+                    category: 'User Prompts',
+                    tooltip: input.tooltip,
+                    prompt: input.prompt,
+                    isUser: true,
+                  };
+                  setUserPrompts((prev) =>
+                    input.id
+                      ? prev.map((p) => (p.id === input.id ? entry : p))
+                      : [entry, ...prev]
+                  );
+                  setInstruction(entry.prompt);
+                }}
+                onDeleteUserPreset={(id: string) => {
+                  setUserPrompts((prev) => prev.filter((p) => p.id !== id));
+                }}
+                disabled={isGenerating}
+              />
+            </section>
+
+            {/* Module B: Script Editor & Performance Cues */}
+            <section
+              aria-label="Script Editor"
+              className="studio-card rounded-2xl overflow-hidden flex flex-col flex-1 min-h-0"
+            >
+              {/* Script Header Bar with clear icon buttons */}
+              <div className="px-4 sm:px-5 py-3 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)] flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
+                    <FileEdit className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--studio-ink)]">
+                      Script &amp; Performance Cues
+                    </h2>
+                    <p className="text-xs font-mono text-[var(--studio-ink-muted)] tabular-nums">
+                      {wordCount.toLocaleString()} words · Est. {estDurationLabel}
+                      {emotionTagCount > 0 ? ` · ${emotionTagCount} cues` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsDocumentScannerOpen(true)}
+                    disabled={isGenerating}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:border-[var(--studio-accent)]/60 hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
+                    title="Import text from PDF, DOCX, TXT, MD, or Image"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-text)]" />
+                    <span>Import File</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => updateEditorText(DEFAULT_TEXT, true)}
+                    disabled={isGenerating}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
+                    title="Load starter sample script"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--studio-brass)]" />
+                    <span>Starter Script</span>
+                  </button>
+
+                  {text.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUndoDraft(text);
+                        updateEditorText('', false);
+                      }}
+                      disabled={isGenerating}
+                      aria-label="Clear script text"
+                      title="Clear script text"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-tally)] hover:border-[var(--studio-tally)]/40 hover:bg-[var(--studio-tally)]/10 shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear</span>
+                    </button>
+                  )}
                 </div>
               </div>
-            </aside>
 
-            {/* Primary Workspace: Direction + Open Script Sheet + Docked Transport Deck */}
-            <section className="lg:col-span-8 flex flex-col order-1 lg:order-2">
-              <div className="bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] rounded-2xl flex flex-col flex-1 overflow-hidden shadow-sm">
-                {/* Direction & Script Actions Header */}
-                <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] space-y-3 shrink-0">
-                  <div className="flex flex-wrap items-start gap-2">
-                    <div className="flex-1 min-w-[200px] relative">
-                      <textarea
-                        rows={isDirectionExpanded ? 6 : 1}
-                        value={instruction}
-                        onChange={(e) => setInstruction(e.target.value)}
-                        placeholder="Style Direction (e.g. 'Calm documentary host, deliberate pauses...')"
-                        aria-label="Style direction instruction"
-                        disabled={isGenerating}
-                        className={`w-full min-h-[40px] bg-white dark:bg-[#070A11] border border-slate-200 dark:border-slate-800 rounded-lg py-2 pl-3.5 text-sm text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600/40 dark:focus:ring-cyan-400/40 focus:border-blue-600 dark:focus:border-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400 custom-scrollbar resize-none ${
-                          instruction.length > 60 || instruction.includes('\n') ? 'pr-24' : 'pr-3.5'
-                        }`}
-                      />
-                      {(instruction.length > 60 || instruction.includes('\n')) && (
-                        <button
-                          type="button"
-                          onClick={() => setIsDirectionExpanded((prev) => !prev)}
-                          aria-expanded={isDirectionExpanded}
-                          aria-label={isDirectionExpanded ? 'Collapse style prompt' : 'Expand full style prompt'}
-                          className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
-                        >
-                          {isDirectionExpanded ? (
-                            <>
-                              <span>Hide</span>
-                              <ChevronUp className="w-3 h-3" />
-                            </>
-                          ) : (
-                            <>
-                              <span>Prompt</span>
-                              <ChevronDown className="w-3 h-3" />
-                            </>
-                          )}
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setIsDocumentScannerOpen(true)}
-                        disabled={isGenerating}
-                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400/70 transition-colors disabled:opacity-50 whitespace-nowrap"
-                        title="Import text from PDF, DOCX, TXT, MD, or Image"
-                      >
-                        <FileText className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400" />
-                        <span>Import</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => updateEditorText(DEFAULT_TEXT, true)}
-                        disabled={isGenerating}
-                        className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors disabled:opacity-50 whitespace-nowrap"
-                        title="Load starter sample script"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Starter Script</span>
-                      </button>
-
-                      {text.trim().length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUndoDraft(text);
-                            updateEditorText('', false);
-                          }}
-                          disabled={isGenerating}
-                          aria-label="Clear script text"
-                          title="Clear text"
-                          className="flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium border bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-red-700 hover:border-red-300 dark:hover:text-red-400 transition-colors disabled:opacity-50 whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Clear</span>
-                        </button>
-                      )}
-                    </div>
+              {/* Undo banner */}
+              {undoDraft !== null && (
+                <div className="bg-[var(--studio-brass)]/10 border-b border-[var(--studio-brass)]/25 px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                  <span className="text-[var(--studio-ink)] font-semibold">
+                    Previous draft replaced. Want it back?
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleUndoImport}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[32px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Undo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUndoDraft(null)}
+                      className="px-2.5 py-1.5 min-h-[32px] rounded-lg text-xs font-semibold text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
+                    >
+                      Dismiss
+                    </button>
                   </div>
-
-                  {/* Categorized Quick Voice Styles */}
-                  <StylePresets
-                    categories={VOICE_STYLE_CATEGORIES}
-                    presets={VOICE_STYLE_PRESETS}
-                    userPresets={userPrompts}
-                    selectedInstruction={instruction}
-                    onSelect={setInstruction}
-                    onSaveUserPreset={(input: SaveUserPromptInput) => {
-                      const savedId =
-                        input.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-                      const entry: PresetOption = {
-                        id: savedId,
-                        label: input.label,
-                        category: 'User Prompts',
-                        tooltip: input.tooltip,
-                        prompt: input.prompt,
-                        isUser: true,
-                      };
-                      setUserPrompts((prev) =>
-                        input.id
-                          ? prev.map((p) => (p.id === input.id ? entry : p))
-                          : [entry, ...prev]
-                      );
-                      setInstruction(entry.prompt);
-                    }}
-                    onDeleteUserPreset={(id: string) => {
-                      setUserPrompts((prev) => prev.filter((p) => p.id !== id));
-                    }}
-                    disabled={isGenerating}
-                  />
                 </div>
+              )}
 
-                {/* Undo banner after replacing draft or clearing */}
-                {undoDraft !== null && (
-                  <div className="bg-blue-50 dark:bg-cyan-950/30 border-b border-blue-200 dark:border-cyan-900/40 px-5 py-2 flex items-center justify-between gap-3 text-xs">
-                    <span className="text-slate-900 dark:text-cyan-100 font-medium">
-                      Previous draft replaced. Want it back?
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleUndoImport}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[40px] rounded-md bg-blue-700 dark:bg-cyan-500 text-white dark:text-slate-950 font-bold"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Undo</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUndoDraft(null)}
-                        className="text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white px-2.5 py-1.5 min-h-[40px] font-medium"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
-                )}
+              {/* Tactile Director & Cue Controls */}
+              <EmotionToolbar
+                intensity={emotionIntensity}
+                onIntensityChange={setEmotionIntensity}
+                onAutoTag={handleAutoTagEmotions}
+                onCancelAutoTag={handleCancelAutoTag}
+                isTagging={isTaggingEmotions}
+                hasText={text.trim().length > 0}
+                scriptText={text}
+                tagCount={emotionTagCount}
+                isTagView={isTagView}
+                onToggleTagView={() => setIsTagView((prev) => !prev)}
+                onStripTags={handleStripEmotionTags}
+                onInsertTag={handleInsertEmotionTag}
+                customTags={customEmotionTags}
+                onSaveCustomTag={(tag, hint) => {
+                  const norm = normalizeTagName(tag);
+                  if (!norm) return;
+                  setCustomEmotionTags((prev) =>
+                    prev.some((c) => c.tag === norm)
+                      ? prev
+                      : [{ tag: norm, hint: hint || 'Custom saved cue' }, ...prev]
+                  );
+                }}
+                onDeleteCustomTag={(tag) => {
+                  const norm = normalizeTagName(tag);
+                  setCustomEmotionTags((prev) => prev.filter((c) => c.tag !== norm));
+                }}
+                directorNote={directorNote}
+                onDismissNote={() => setDirectorNote('')}
+                onUndoDirector={preEmotionDraft !== null ? handleUndoDirector : undefined}
+                activeCharacterLabel={activeCharacterLabel}
+                onOptimizeScript={handleOptimizeScript}
+                onCancelOptimize={handleCancelOptimize}
+                isOptimizing={isOptimizingScript}
+                optimizeTagMode={optimizeTagMode}
+                onOptimizeTagModeChange={setOptimizeTagMode}
+                optimizeUseIpa={optimizeUseIpa}
+                onOptimizeUseIpaChange={setOptimizeUseIpa}
+                optimizeNumberLanguage={optimizeNumberLanguage}
+                onOptimizeNumberLanguageChange={setOptimizeNumberLanguage}
+                pitchExpression={pitchExpression}
+                onPitchExpressionChange={setPitchExpression}
+                disabled={isGenerating}
+              />
 
-                {/* Character-Aware Emotion Direction Toolbar */}
-                <EmotionToolbar
-                  intensity={emotionIntensity}
-                  onIntensityChange={setEmotionIntensity}
-                  onAutoTag={handleAutoTagEmotions}
-                  isTagging={isTaggingEmotions}
-                  hasText={text.trim().length > 0}
-                  scriptText={text}
-                  tagCount={emotionTagCount}
-                  isTagView={isTagView}
-                  onToggleTagView={() => setIsTagView((prev) => !prev)}
-                  onStripTags={handleStripEmotionTags}
-                  onInsertTag={handleInsertEmotionTag}
-                  customTags={customEmotionTags}
-                  onSaveCustomTag={(tag, hint) => {
-                    const norm = normalizeTagName(tag);
-                    if (!norm) return;
-                    setCustomEmotionTags((prev) =>
-                      prev.some((c) => c.tag === norm)
-                        ? prev
-                        : [{ tag: norm, hint: hint || 'Custom saved cue' }, ...prev]
-                    );
-                  }}
-                  onDeleteCustomTag={(tag) => {
-                    const norm = normalizeTagName(tag);
-                    setCustomEmotionTags((prev) => prev.filter((c) => c.tag !== norm));
-                  }}
-                  directorNote={directorNote}
-                  onDismissNote={() => setDirectorNote('')}
-                  onUndoDirector={preEmotionDraft !== null ? handleUndoDirector : undefined}
-                  activeCharacterLabel={activeCharacterLabel}
-                  onOptimizeScript={handleOptimizeScript}
-                  isOptimizing={isOptimizingScript}
-                  optimizeTagMode={optimizeTagMode}
-                  onOptimizeTagModeChange={setOptimizeTagMode}
-                  optimizeUseIpa={optimizeUseIpa}
-                  onOptimizeUseIpaChange={setOptimizeUseIpa}
-                  optimizeNumberLanguage={optimizeNumberLanguage}
-                  onOptimizeNumberLanguageChange={setOptimizeNumberLanguage}
-                  pitchExpression={pitchExpression}
-                  onPitchExpressionChange={setPitchExpression}
-                  disabled={isGenerating}
+              {/* Optimization Audit Panel */}
+              {optimizationResult && (
+                <ScriptOptimizerPanel
+                  result={optimizationResult}
+                  onRestoreOriginal={handleRestoreOptimizedOriginal}
+                  onDismiss={() => setOptimizationResult(null)}
+                />
+              )}
+
+              {/* Script Text Sheet */}
+              <div className="flex-1 relative min-h-[280px] lg:min-h-[340px] flex flex-col bg-[var(--studio-paper)]">
+                <div
+                  ref={editorRef}
+                  role="textbox"
+                  aria-multiline="true"
+                  aria-label="Script text editor"
+                  contentEditable={!isGenerating}
+                  onInput={handleInput}
+                  onPaste={handlePaste}
+                  onBlur={saveEditorSelection}
+                  onKeyUp={saveEditorSelection}
+                  onMouseUp={saveEditorSelection}
+                  data-placeholder="Write or paste your script here — or click Import File above."
+                  className={`rich-text-editor flex-1 w-full max-h-[540px] px-5 py-6 sm:px-7 sm:py-6 text-base leading-[1.82] text-[var(--studio-ink)] focus:outline-none custom-scrollbar ${
+                    isTagView && emotionTagCount > 0 ? 'hidden' : ''
+                  }`}
+                  suppressContentEditableWarning={true}
                 />
 
-                {/* Script Optimization Audit Panel (VO_ORIGINAL + 6-Tag + Pronunciation/IPA + Fidelity) */}
-                {optimizationResult && (
-                  <ScriptOptimizerPanel
-                    result={optimizationResult}
-                    onRestoreOriginal={handleRestoreOptimizedOriginal}
-                    onDismiss={() => setOptimizationResult(null)}
+                {isTagView && emotionTagCount > 0 && (
+                  <EmotionTagViewer
+                    text={text}
+                    onRemoveTagAt={handleRemoveTagAt}
+                    onSwitchToEdit={() => {
+                      setIsTagView(false);
+                      setTimeout(() => editorRef.current?.focus(), 0);
+                    }}
                   />
                 )}
 
-                {/* Open Script Reading Sheet */}
-                <div className="flex-1 relative min-h-[260px] lg:min-h-[360px]">
-                  <div
-                    ref={editorRef}
-                    role="textbox"
-                    aria-multiline="true"
-                    aria-label="Script text editor"
-                    contentEditable={!isGenerating}
-                    onInput={handleInput}
-                    onPaste={handlePaste}
-                    onBlur={saveEditorSelection}
-                    onKeyUp={saveEditorSelection}
-                    onMouseUp={saveEditorSelection}
-                    data-placeholder="Write or paste your script here..."
-                    className={`rich-text-editor w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] p-5 sm:p-7 text-base leading-[1.7] text-slate-900 dark:text-slate-100 focus:outline-none custom-scrollbar ${
-                      isTagView && emotionTagCount > 0 ? 'hidden' : ''
-                    }`}
-                    suppressContentEditableWarning={true}
-                  />
+                {isGenerating && currentSegmentPreview && (
+                  <div className="mx-4 sm:mx-5 mb-4 px-4 py-3 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] shadow-xs pointer-events-none">
+                    <p className="text-xs font-mono font-semibold text-[var(--studio-tally)] mb-1 tabular-nums">
+                      Recording Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} of {Math.max(1, totalChunksCount)}
+                    </p>
+                    <p className="text-xs text-[var(--studio-ink)] leading-relaxed line-clamp-2">
+                      {currentSegmentPreview}
+                    </p>
+                  </div>
+                )}
+              </div>
 
-                  {isTagView && emotionTagCount > 0 && (
-                    <EmotionTagViewer
-                      text={text}
-                      onRemoveTagAt={handleRemoveTagAt}
-                      onSwitchToEdit={() => {
-                        setIsTagView(false);
-                        setTimeout(() => editorRef.current?.focus(), 0);
+              {/* Footer stats bar */}
+              <div className="px-4 sm:px-5 py-2.5 border-t border-[var(--studio-rule)] bg-[var(--studio-well)]/45 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[var(--studio-ink-muted)] tabular-nums shrink-0">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span>{wordCount.toLocaleString()} words</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Est. audio {estDurationLabel}</span>
+                  {emotionTagCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[var(--studio-accent-text)] font-semibold">
+                        {emotionTagCount} {emotionTagCount === 1 ? 'cue' : 'cues'}
+                      </span>
+                    </>
+                  )}
+                  {charCount > 100000 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[var(--studio-brass)] font-sans font-semibold">
+                        Long script (use Save Partial or Takes)
+                      </span>
+                    </>
+                  )}
+                </div>
+                <span className={charCount > MAX_CHARS * 0.9 ? 'text-[var(--studio-tally)] font-semibold' : ''}>
+                  {charCount.toLocaleString()} / {MAX_CHARS.toLocaleString()} chars
+                </span>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="bg-[var(--studio-tally)]/10 border-t border-[var(--studio-tally)]/25 px-4 sm:px-5 py-3 flex items-center gap-3 shrink-0"
+                >
+                  <AlertCircle className="w-4 h-4 text-[var(--studio-tally)] shrink-0" />
+                  <p className="text-xs sm:text-sm text-[var(--studio-tally)] font-semibold flex-1">
+                    {error}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setError('')}
+                    className="px-2.5 py-1 min-h-[32px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Module C: Elevated Transport & Audio Player Console */}
+            <section
+              aria-label="Audio Recorder and Player"
+              className="relative studio-card tape-deck-surface rounded-2xl px-4 sm:px-5 py-4 overflow-hidden shrink-0"
+            >
+              {isGenerating && (
+                <div className="absolute left-0 right-0 top-0 h-1 bg-[var(--studio-rule)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--studio-tally)] transition-[width] duration-300 ease-out"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-col md:flex-row items-stretch md:items-center gap-4">
+                <div className="flex-1 min-w-0">
+                  {status === TTSStatus.SUCCESS && audioUrl ? (
+                    <StudioAudioPlayer
+                      audioRef={audioRef}
+                      audioUrl={audioUrl}
+                      playbackRate={playbackRate}
+                      speedOptions={SPEED_OPTIONS}
+                      onSpeedChange={setPlaybackRate}
+                      onDownload={handleDownload}
+                      segmentCount={segmentSummaries.length}
+                      showSegmentsList={showSegmentsList}
+                      onToggleSegments={() => setShowSegmentsList(!showSegmentsList)}
+                      isDarkMode={isDarkMode}
+                      onMediaPlay={() => {
+                        stopLiveMonitorAudio();
+                        setStopPreviewToken((t) => t + 1);
+                        wireFinishedPlayerMediaSession();
+                        if ('mediaSession' in navigator) {
+                          navigator.mediaSession.playbackState = 'playing';
+                        }
+                      }}
+                      onMediaPause={() => {
+                        if ('mediaSession' in navigator) {
+                          navigator.mediaSession.playbackState = 'paused';
+                        }
+                      }}
+                      onMediaEnded={() => {
+                        if ('mediaSession' in navigator) {
+                          navigator.mediaSession.playbackState = 'none';
+                        }
                       }}
                     />
-                  )}
-
-                  {isGenerating && (
-                    <div className="absolute inset-0 bg-slate-100/80 dark:bg-[#06080E]/80 backdrop-blur-[1px] z-20 flex items-center justify-center p-6 pointer-events-none">
-                      {currentSegmentPreview && (
-                        <div className="max-w-md bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xl text-left space-y-1.5">
-                          <p className="text-[11px] font-bold uppercase tracking-wider font-mono text-blue-700 dark:text-cyan-400">
-                            Recording Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))}
+                  ) : isGenerating ? (
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <TapeDeckVisualizer
+                          analyser={analyserRef.current}
+                          isActive={livePreview && !isPreviewPaused}
+                          isRecording
+                          isDarkMode={isDarkMode}
+                          progress={progress}
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
+                            Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} / {Math.max(1, totalChunksCount)}
+                            <span className="mx-2 text-[var(--studio-ink-muted)]">·</span>
+                            {Math.round(progress)}%
+                            {activeKeyIndex !== null && (
+                              <>
+                                <span className="mx-2 text-[var(--studio-ink-muted)]">·</span>
+                                <span className="text-[var(--studio-accent-text)]">Key {activeKeyIndex}</span>
+                              </>
+                            )}
                           </p>
-                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {currentSegmentPreview}
+                          <p
+                            className={`text-xs truncate flex items-center gap-1.5 ${
+                              isRateLimit
+                                ? 'text-[var(--studio-brass)] font-semibold'
+                                : 'text-[var(--studio-ink-muted)]'
+                            }`}
+                          >
+                            {isRateLimit ? (
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--studio-tally)]" />
+                            )}
+                            <span className="truncate">{progressMessage || 'Synthesizing take...'}</span>
                           </p>
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Live Script Telemetry Bar */}
-                <div className="px-5 sm:px-7 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span>{wordCount.toLocaleString()} words</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Est. audio {estDurationLabel}</span>
-                    {emotionTagCount > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-blue-700 dark:text-cyan-400 font-semibold">
-                          {emotionTagCount} {emotionTagCount === 1 ? 'tag' : 'tags'}
-                        </span>
-                      </>
-                    )}
-                    {charCount > 100000 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-amber-800 dark:text-amber-300 font-sans font-medium">
-                          Long script (use Save So Far or Takes for export)
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <span className={charCount > MAX_CHARS * 0.9 ? 'text-blue-700 dark:text-cyan-400 font-bold' : ''}>
-                    {charCount.toLocaleString()} / {MAX_CHARS.toLocaleString()} chars
-                  </span>
-                </div>
-
-                {/* Generation Progress Bar */}
-                {isGenerating && (
-                  <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070A11] px-5 py-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-block w-2 h-2 rounded-full bg-blue-600 dark:bg-cyan-400 animate-pulse" />
-                        <span>Recording</span>
-                        {activeKeyIndex !== null && (
-                          <span className="font-mono text-blue-700 dark:text-cyan-400">
-                            · Key {activeKeyIndex}
-                          </span>
-                        )}
                       </div>
-                      <span className="font-mono">{Math.round(progress)}%</span>
-                    </div>
-                    <div className="relative h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="absolute top-0 left-0 h-full bg-gradient-to-r from-blue-600 via-cyan-400 to-emerald-400 transition-all duration-300 ease-out"
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <span className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                        Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} /{' '}
-                        {Math.max(1, totalChunksCount)}
-                      </span>
 
-                      <div className="flex items-center gap-2.5">
-                        {isRateLimit ? (
-                          <span className="text-xs text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>{progressMessage}</span>
-                          </span>
-                        ) : (
-                          <span className="text-xs text-blue-700 dark:text-cyan-300 flex items-center gap-1.5">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>{progressMessage || 'Rendering...'}</span>
-                          </span>
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        {livePreview && (
+                          <button
+                            type="button"
+                            onClick={togglePreviewPause}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all"
+                          >
+                            {isPreviewPaused ? (
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            ) : (
+                              <Pause className="w-3.5 h-3.5 fill-current" />
+                            )}
+                            <span>{isPreviewPaused ? 'Resume' : 'Pause'}</span>
+                          </button>
                         )}
 
                         {keyCount > 1 && (
                           <button
                             type="button"
                             onClick={handleSkipKey}
-                            className="px-2.5 py-1.5 min-h-[34px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-700 rounded-md text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300 transition-colors flex items-center gap-1"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all"
                             title="Force switch to another API key"
                           >
-                            <FastForward className="w-3 h-3" />
+                            <FastForward className="w-3.5 h-3.5" />
                             <span>Skip Key</span>
+                          </button>
+                        )}
+
+                        {processedChunks > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleDownloadPartial}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[var(--studio-ready-soft)] border border-[var(--studio-ready)]/35 text-[var(--studio-ready)] text-xs font-semibold hover:bg-[var(--studio-ready)]/18 transition-all"
+                            title="Download segments generated so far"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>Save Partial ({processedChunks})</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={handleStop}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-[var(--studio-tally-bg)] hover:bg-[var(--studio-tally-hover)] text-white text-xs font-semibold shadow-xs transition-all active:scale-[0.98]"
+                        >
+                          <StopCircle className="w-4 h-4" />
+                          <span>Stop</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-4 min-w-0 flex-1">
+                        <TapeDeckVisualizer
+                          analyser={null}
+                          isActive={false}
+                          isRecording={false}
+                          isDarkMode={isDarkMode}
+                          progress={0}
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-semibold text-[var(--studio-ink)] truncate">
+                            {progressMessage || (hasCustomDraft ? 'Ready to generate speech' : 'Studio ready — edit or paste a script')}
+                          </p>
+                          <p className="text-xs text-[var(--studio-ink-muted)] truncate">
+                            Voice: <strong className="font-semibold text-[var(--studio-ink)]">{selectedVoice}</strong> · {selectedLanguage === 'hi' ? 'Hindi' : selectedLanguage === 'hinglish' ? 'Hinglish' : 'English'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          aria-pressed={livePreview}
+                          onClick={() => setLivePreview(!livePreview)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl border text-xs font-semibold shadow-xs transition-all active:scale-[0.98] whitespace-nowrap ${
+                            livePreview
+                              ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] border-[var(--studio-accent)]/45'
+                              : 'bg-[var(--studio-btn)] text-[var(--studio-ink-muted)] border-[var(--studio-btn-border)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+                          }`}
+                          title="Stream audio segments live while rendering"
+                        >
+                          <Radio className="w-3.5 h-3.5" />
+                          <span>Monitor Live: {livePreview ? 'On' : 'Off'}</span>
+                        </button>
+
+                        {pcmChunksRef.current.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleDownloadPartial}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-[var(--studio-ready-soft)] border border-[var(--studio-ready)]/35 text-[var(--studio-ready)] text-xs font-semibold hover:bg-[var(--studio-ready)]/18 transition-all whitespace-nowrap"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Save Partial ({processedChunks})</span>
                           </button>
                         )}
                       </div>
                     </div>
-                  </div>
-                )}
-
-                {/* Error Banner */}
-                {error && (
-                  <div className="bg-red-50 dark:bg-red-950/40 border-t border-red-200 dark:border-red-900/50 px-5 py-3 flex items-center gap-3">
-                    <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
-                    <p className="text-xs sm:text-sm text-red-700 dark:text-red-300 font-medium flex-1">
-                      {error}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setError('')}
-                      className="text-xs font-bold text-red-800 dark:text-red-300 hover:underline px-3 py-2 min-h-[40px]"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                )}
-
-                {/* Docked Studio Transport & VU Deck */}
-                <div className="p-4 sm:px-5 sm:py-4 bg-slate-50/90 dark:bg-[#090D16] border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center gap-3.5 shrink-0">
-                  <div
-                    className={`flex-1 bg-white dark:bg-[#070A11] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden ${
-                      status === TTSStatus.SUCCESS ? 'p-0' : 'px-3 py-2 flex items-center min-h-[56px]'
-                    }`}
-                  >
-                    {status === TTSStatus.SUCCESS && audioUrl ? (
-                      <StudioAudioPlayer
-                        audioRef={audioRef}
-                        audioUrl={audioUrl}
-                        playbackRate={playbackRate}
-                        speedOptions={SPEED_OPTIONS}
-                        onSpeedChange={setPlaybackRate}
-                        onDownload={handleDownload}
-                        segmentCount={segmentSummaries.length}
-                        showSegmentsList={showSegmentsList}
-                        onToggleSegments={() => setShowSegmentsList(!showSegmentsList)}
-                        onMediaPlay={() => {
-                          stopLiveMonitorAudio();
-                          setStopPreviewToken((t) => t + 1);
-                          wireFinishedPlayerMediaSession();
-                          if ('mediaSession' in navigator) {
-                            navigator.mediaSession.playbackState = 'playing';
-                          }
-                        }}
-                        onMediaPause={() => {
-                          if ('mediaSession' in navigator) {
-                            navigator.mediaSession.playbackState = 'paused';
-                          }
-                        }}
-                        onMediaEnded={() => {
-                          if ('mediaSession' in navigator) {
-                            navigator.mediaSession.playbackState = 'none';
-                          }
-                        }}
-                      />
-                    ) : isGenerating ? (
-                      <div className="w-full flex items-center justify-between gap-3">
-                        <div className="flex-1 min-w-[60px]">
-                          <AudioVisualizer
-                            analyser={analyserRef.current}
-                            isGenerating={livePreview && !isPreviewPaused}
-                            isDarkMode={isDarkMode}
-                          />
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                          {livePreview && (
-                            <button
-                              type="button"
-                              onClick={togglePreviewPause}
-                              className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border text-xs font-semibold transition-colors ${
-                                isPreviewPaused
-                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 text-amber-800 dark:text-amber-300'
-                                  : 'bg-blue-50 dark:bg-cyan-950/40 border-blue-300 dark:border-cyan-800 text-blue-700 dark:text-cyan-300'
-                              }`}
-                            >
-                              {isPreviewPaused ? (
-                                <Play className="w-3.5 h-3.5 fill-current" />
-                              ) : (
-                                <Pause className="w-3.5 h-3.5 fill-current" />
-                              )}
-                              <span>{isPreviewPaused ? 'Resume' : 'Pause'}</span>
-                            </button>
-                          )}
-
-                          {processedChunks > 0 && (
-                            <button
-                              type="button"
-                              onClick={handleDownloadPartial}
-                              className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors"
-                              title="Download segments generated so far"
-                            >
-                              <Save className="w-3.5 h-3.5" />
-                              <span>Save So Far</span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={handleStop}
-                            className="flex items-center gap-1.5 min-h-[40px] text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 transition-colors"
-                          >
-                            <StopCircle className="w-4 h-4" />
-                            <span>Stop</span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="w-full flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 flex-1 min-w-[160px]">
-                          <div className="w-24 sm:w-28 shrink-0">
-                            <AudioVisualizer
-                              analyser={null}
-                              isGenerating={false}
-                              isDarkMode={isDarkMode}
-                            />
-                          </div>
-                          <span className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                            {progressMessage
-                              ? progressMessage
-                              : hasCustomDraft
-                              ? 'Ready to record speech'
-                              : 'Ready — edit the starter script or paste yours'}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            aria-pressed={livePreview}
-                            onClick={() => setLivePreview(!livePreview)}
-                            className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold border transition-colors whitespace-nowrap ${
-                              livePreview
-                                ? 'bg-blue-50 dark:bg-cyan-950/40 border-blue-300 dark:border-cyan-800/70 text-blue-700 dark:text-cyan-300'
-                                : 'bg-slate-50 dark:bg-[#0D121C] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                            }`}
-                            title="Stream audio segments live while rendering"
-                          >
-                            <Radio className="w-3.5 h-3.5" />
-                            <span>Monitor Live: {livePreview ? 'On' : 'Off'}</span>
-                          </button>
-
-                          {pcmChunksRef.current.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={handleDownloadPartial}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Save Partial ({processedChunks})</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {!isGenerating && (
-                    <button
-                      type="button"
-                      onClick={handleGenerate}
-                      disabled={!text.trim()}
-                      className={`w-full md:w-auto px-6 py-3 min-h-[48px] rounded-xl font-bold shadow-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-cyan-400 ${
-                        !text.trim()
-                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 cursor-not-allowed'
-                          : 'bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 active:scale-[0.99]'
-                      }`}
-                    >
-                      {status === TTSStatus.SUCCESS ? (
-                        <RefreshCcw className="w-4 h-4" />
-                      ) : (
-                        <Play className="w-4 h-4 fill-current" />
-                      )}
-                      <span>{status === TTSStatus.SUCCESS ? 'Regenerate' : 'Generate'}</span>
-                    </button>
                   )}
                 </div>
 
-                {/* Collapsible Per-Segment Downloads */}
-                {status === TTSStatus.SUCCESS && showSegmentsList && segmentSummaries.length > 1 && (
-                  <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#070A11] p-4 space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
-                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Individual Takes (safe downloads for long scripts)
-                    </p>
+                {!isGenerating && (
+                  <button
+                    type="button"
+                    onClick={handleGenerate}
+                    disabled={!text.trim()}
+                    className={`w-full md:w-auto px-7 py-3 min-h-[48px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--studio-accent)] dark:focus-visible:ring-offset-[#16161A] ${
+                      !text.trim()
+                        ? 'bg-[var(--studio-well)] border border-[var(--studio-rule)] text-[var(--studio-ink-muted)] cursor-not-allowed'
+                        : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white'
+                    }`}
+                  >
+                    {status === TTSStatus.SUCCESS ? (
+                      <RefreshCcw className="w-4 h-4" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current" />
+                    )}
+                    <span>{status === TTSStatus.SUCCESS ? 'Record Again' : 'Generate Speech'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Collapsible Individual Takes List */}
+              {status === TTSStatus.SUCCESS && showSegmentsList && segmentSummaries.length > 1 && (
+                <div className="mt-4 pt-4 border-t border-[var(--studio-rule)] space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
+                  <p className="text-xs font-semibold text-[var(--studio-ink)]">
+                    Individual Takes (safe downloads for long scripts)
+                  </p>
+                  <div className="space-y-1.5">
                     {segmentSummaries.map((seg) => (
                       <div
                         key={seg.index}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 text-xs"
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] text-xs"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                          <p className="font-semibold text-[var(--studio-ink)] tabular-nums">
                             Take {seg.index} · {seg.voice} ({seg.charCount} chars)
                           </p>
-                          <p className="text-slate-600 dark:text-slate-400 truncate">{seg.previewText}</p>
+                          <p className="text-[var(--studio-ink-muted)] truncate">{seg.previewText}</p>
                         </div>
                         <a
                           href={seg.wavUrl}
                           download={`tiwary-segment-${seg.index}.wav`}
-                          className="inline-flex items-center gap-1 px-3 py-2 min-h-[36px] rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-100 shrink-0"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg bg-[var(--studio-ready-soft)] border border-[var(--studio-ready)]/35 text-[var(--studio-ready)] font-semibold hover:bg-[var(--studio-ready)]/18 shrink-0"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>WAV</span>
@@ -2695,76 +2533,76 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </section>
-          </main>
+          </div>
+        </main>
 
-          <ApiKeyModal
-            isOpen={isApiModalOpen}
-            onClose={() => setIsApiModalOpen(false)}
-            onSave={handleSaveApiKeys}
-            onDisconnect={handleDisconnectApiKey}
-            hasKey={keyCount > 0}
-            currentKeys={apiKeys}
-            rememberKeys={rememberKeys}
-          />
+        <ApiKeyModal
+          isOpen={isApiModalOpen}
+          onClose={() => setIsApiModalOpen(false)}
+          onSave={handleSaveApiKeys}
+          onDisconnect={handleDisconnectApiKey}
+          hasKey={keyCount > 0}
+          currentKeys={apiKeys}
+          rememberKeys={rememberKeys}
+        />
 
-          <SettingsModal
-            isOpen={isSettingsOpen}
-            onClose={() => setIsSettingsOpen(false)}
-            currentRpm={rpmLimit}
-            onSave={setRpmLimit}
-          />
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          currentRpm={rpmLimit}
+          onSave={setRpmLimit}
+        />
 
-          <DocumentScannerModal
-            isOpen={isDocumentScannerOpen}
-            onClose={() => setIsDocumentScannerOpen(false)}
-            onExtract={handleDocumentExtract}
-            getKeyForRequest={getKeyForUtilityRequest}
-            hasKeys={hasAnyApiAccess}
-            selectedLanguage={selectedLanguage}
-            hasExistingText={hasCustomDraft}
-            intelligenceModel={intelligenceModel}
-          />
+        <DocumentScannerModal
+          isOpen={isDocumentScannerOpen}
+          onClose={() => setIsDocumentScannerOpen(false)}
+          onExtract={handleDocumentExtract}
+          getKeyForRequest={() => getKeyProviderForUtility(intelligenceModel)}
+          hasKeys={hasAnyApiAccess}
+          selectedLanguage={selectedLanguage}
+          hasExistingText={hasCustomDraft}
+          intelligenceModel={intelligenceModel}
+        />
 
-          <ModelModal
-            isOpen={isModelsOpen}
-            onClose={() => setIsModelsOpen(false)}
-            currentTtsModel={ttsModel}
-            currentIntelligenceModel={intelligenceModel}
-            currentAllowFallback={allowModelFallback}
-            onSave={(newTts, newIntel, newFallback) => {
-              setTtsModel(newTts);
-              setIntelligenceModel(newIntel);
-              setAllowModelFallback(newFallback);
-            }}
-            getKeyForRequest={getKeyForUtilityRequest}
-            hasKeys={hasAnyApiAccess}
-          />
+        <ModelModal
+          isOpen={isModelsOpen}
+          onClose={() => setIsModelsOpen(false)}
+          currentTtsModel={ttsModel}
+          currentIntelligenceModel={intelligenceModel}
+          currentAllowFallback={allowModelFallback}
+          onSave={(newTts, newIntel, newFallback) => {
+            setTtsModel(newTts);
+            setIntelligenceModel(newIntel);
+            setAllowModelFallback(newFallback);
+          }}
+          getKeyForRequest={() => getKeyProviderForUtility(intelligenceModel)}
+          hasKeys={hasAnyApiAccess}
+        />
 
-          <HistoryModal
-            isOpen={isHistoryOpen}
-            onClose={() => setIsHistoryOpen(false)}
-            items={scriptHistory}
-            onLoadItem={(item) => {
-              updateEditorText(item.text, true);
-              setSelectedVoice(item.voice);
-              setSelectedLanguage(item.language);
-              setInstruction(item.instruction);
-            }}
-            onDeleteItem={(id) =>
-              setScriptHistory((prev) => prev.filter((item) => item.id !== id))
-            }
-            onClearAll={() => setScriptHistory([])}
-          />
+        <HistoryModal
+          isOpen={isHistoryOpen}
+          onClose={() => setIsHistoryOpen(false)}
+          items={scriptHistory}
+          onLoadItem={(item) => {
+            updateEditorText(item.text, true);
+            setSelectedVoice(item.voice);
+            setSelectedLanguage(item.language);
+            setInstruction(item.instruction);
+          }}
+          onDeleteItem={(id) =>
+            setScriptHistory((prev) => prev.filter((item) => item.id !== id))
+          }
+          onClearAll={() => setScriptHistory([])}
+        />
 
-          <HelpModal
-            isOpen={isHelpOpen}
-            onClose={() => setIsHelpOpen(false)}
-            onOpenApiModal={() => setIsApiModalOpen(true)}
-          />
-        </div>
+        <HelpModal
+          isOpen={isHelpOpen}
+          onClose={() => setIsHelpOpen(false)}
+          onOpenApiModal={() => setIsApiModalOpen(true)}
+        />
       </div>
     </div>
   );

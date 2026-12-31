@@ -12,6 +12,7 @@ export type PresetCategory =
   | 'Cinema & Drama'
   | 'Books & Docs'
   | 'Robots & Calm'
+  | 'Poetry & Music'
   | 'User Prompts';
 
 export interface PresetOption {

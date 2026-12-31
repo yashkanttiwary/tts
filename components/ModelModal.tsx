@@ -17,8 +17,10 @@ import {
   DEFAULT_TTS_MODEL,
   INTELLIGENCE_MODEL_CATALOG,
   TTS_MODEL_CATALOG,
+  KeyProvider,
   listAvailableGoogleModels,
 } from '../services/geminiService';
+import ModalShell from './ModalShell';
 
 interface ModelModalProps {
   isOpen: boolean;
@@ -27,7 +29,7 @@ interface ModelModalProps {
   currentIntelligenceModel: string;
   currentAllowFallback: boolean;
   onSave: (ttsModel: string, intelligenceModel: string, allowFallback: boolean) => void;
-  getKeyForRequest: () => string | null;
+  getKeyForRequest: () => KeyProvider;
   hasKeys: boolean;
 }
 
@@ -68,17 +70,6 @@ const ModelModal: React.FC<ModelModalProps> = ({
     }
   }, [isOpen, currentTtsModel, currentIntelligenceModel, currentAllowFallback]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   const isAlreadyLatest =
     ttsModel === DEFAULT_TTS_MODEL && intelligenceModel === DEFAULT_INTELLIGENCE_MODEL;
 
@@ -90,7 +81,6 @@ const ModelModal: React.FC<ModelModalProps> = ({
   };
 
   const handleScanGoogleModels = async () => {
-    const key = getKeyForRequest();
     if (!hasKeys) {
       setScanError('Connect a Google Gemini API key first to scan live models available on your account.');
       return;
@@ -99,7 +89,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
     setIsScanning(true);
     setScanError('');
     try {
-      const models = await listAvailableGoogleModels(key || '');
+      const models = await listAvailableGoogleModels(getKeyForRequest());
       if (models.length === 0) {
         setScanError('No compatible Gemini models were returned for this API key.');
       }
@@ -120,28 +110,24 @@ const ModelModal: React.FC<ModelModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="models-modal-title"
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy="models-modal-title"
+      maxWidthClass="max-w-2xl"
+      containerClassName="max-h-[90vh]"
     >
-      <div
-        className="relative w-full max-w-2xl bg-white dark:bg-[#0D121C] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] overflow-hidden flex flex-col max-h-[90vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-blue-100 dark:bg-cyan-950/50 text-blue-700 dark:text-cyan-400">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--studio-rule)] bg-[var(--studio-rail)] shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[var(--studio-accent-soft)] border border-[var(--studio-accent)]/25 flex items-center justify-center text-[var(--studio-accent-text)]">
               <Cpu className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="models-modal-title" className="text-lg font-bold text-slate-900 dark:text-white">
+              <h2 id="models-modal-title" className="text-base font-semibold text-[var(--studio-ink)]">
                 Google AI Models
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
+              <p className="text-xs text-[var(--studio-ink-muted)]">
                 Choose Google Speech, Vision OCR &amp; Speaker Parsing models
               </p>
             </div>
@@ -150,31 +136,31 @@ const ModelModal: React.FC<ModelModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close AI models dialog"
-            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors"
+            className="p-2 min-w-[38px] min-h-[38px] flex items-center justify-center bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-xl transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto custom-scrollbar space-y-6 text-sm">
-          {/* Quick 1-click upgrade banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-blue-50/80 dark:bg-cyan-950/25 border border-blue-200 dark:border-cyan-900/50">
+        <div className="p-6 overflow-y-auto custom-scrollbar space-y-6 text-sm bg-[var(--studio-paper)]">
+          {/* Quick 1-click upgrade strip */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)]">
             <div className="space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white text-sm">
-                <Sparkles className="w-4 h-4 text-blue-700 dark:text-cyan-400" />
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--studio-ink)] text-sm">
+                <Sparkles className="w-4 h-4 text-[var(--studio-brass)]" />
                 <span>Recommended Latest Google Suite</span>
               </div>
-              <p className="text-xs text-slate-700 dark:text-slate-300">
-                Speech: <span className="font-mono font-semibold text-slate-950 dark:text-white">{DEFAULT_TTS_MODEL}</span> · OCR &amp; Speakers:{' '}
-                <span className="font-mono font-semibold text-slate-950 dark:text-white">{DEFAULT_INTELLIGENCE_MODEL}</span>
+              <p className="text-xs text-[var(--studio-ink-muted)]">
+                Speech: <span className="font-mono font-semibold text-[var(--studio-ink)]">{DEFAULT_TTS_MODEL}</span> · OCR &amp; Speakers:{' '}
+                <span className="font-mono font-semibold text-[var(--studio-ink)]">{DEFAULT_INTELLIGENCE_MODEL}</span>
               </p>
             </div>
             <button
               type="button"
               onClick={handleUseLatestBest}
               disabled={isAlreadyLatest}
-              className="px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 shadow-sm disabled:opacity-50 whitespace-nowrap transition-colors"
+              className="px-4 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs disabled:opacity-50 whitespace-nowrap transition-colors cursor-pointer disabled:cursor-default"
             >
               {isAlreadyLatest ? 'Using Latest Best' : 'Switch to Latest Best'}
             </button>
@@ -183,13 +169,15 @@ const ModelModal: React.FC<ModelModalProps> = ({
           {/* Speech Generation (TTS) Models */}
           <section className="space-y-3">
             <div className="flex items-center gap-2">
-              <Volume2 className="w-4 h-4 text-blue-700 dark:text-cyan-400" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono">
+              <div className="w-6 h-6 rounded-md bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center">
+                <Volume2 className="w-3.5 h-3.5" />
+              </div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono">
                 Speech Generation Engine (TTS)
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5" role="radiogroup" aria-label="Speech Generation Model">
+            <div className="space-y-2" role="radiogroup" aria-label="Speech Generation Model">
               {TTS_MODEL_CATALOG.map((model) => {
                 const isSelected = !customTtsInput.trim() && ttsModel === model.id;
                 return (
@@ -202,30 +190,32 @@ const ModelModal: React.FC<ModelModalProps> = ({
                       setTtsModel(model.id);
                       setCustomTtsInput('');
                     }}
-                    className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-3 ${
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-start justify-between gap-3 cursor-pointer ${
                       isSelected
-                        ? 'bg-blue-50/80 dark:bg-cyan-950/30 border-blue-600 dark:border-cyan-400 shadow-sm'
-                        : 'bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                        ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] shadow-xs'
+                        : 'border-[var(--studio-btn-border)] bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)]'
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-sm text-slate-900 dark:text-white">
+                        <span className="font-semibold text-sm text-[var(--studio-ink)]">
                           {model.name}
                         </span>
-                        <span className="text-[11px] font-semibold text-blue-700 dark:text-cyan-400">
+                        <span className="text-xs font-semibold text-[var(--studio-brass)]">
                           {model.badge}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-xs text-[var(--studio-ink-muted)] leading-relaxed">
                         {model.description}
                       </p>
-                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      <p className="text-xs font-mono text-[var(--studio-ink-muted)]">
                         {model.id}
                       </p>
                     </div>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-blue-700 dark:text-cyan-400 shrink-0 mt-1" />
+                      <div className="w-6 h-6 rounded-full bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-3.5 h-3.5" />
+                      </div>
                     )}
                   </button>
                 );
@@ -235,7 +225,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
             <div className="pt-1">
               <label
                 htmlFor="custom-tts-model"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                className="block text-xs text-[var(--studio-ink-muted)] mb-1.5 font-medium"
               >
                 Or enter any custom Google TTS model ID
               </label>
@@ -245,7 +235,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                 value={customTtsInput}
                 onChange={(e) => setCustomTtsInput(e.target.value)}
                 placeholder="e.g. gemini-3.8-flash-tts"
-                className="w-full px-3 py-2 min-h-[40px] bg-slate-50 dark:bg-[#070A11] border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 dark:focus:ring-cyan-400"
+                className="w-full px-3.5 py-2.5 min-h-[40px] bg-[var(--studio-well)] border border-[var(--studio-btn-border)] rounded-xl text-xs font-mono text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)]"
               />
             </div>
           </section>
@@ -253,8 +243,10 @@ const ModelModal: React.FC<ModelModalProps> = ({
           {/* Vision OCR & Speaker Parsing Models */}
           <section className="space-y-3">
             <div className="flex items-center gap-2">
-              <Eye className="w-4 h-4 text-blue-700 dark:text-cyan-400" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono">
+              <div className="w-6 h-6 rounded-md bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center">
+                <Eye className="w-3.5 h-3.5" />
+              </div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono">
                 Vision OCR &amp; Speaker Parsing Model
               </h3>
             </div>
@@ -272,30 +264,32 @@ const ModelModal: React.FC<ModelModalProps> = ({
                       setIntelligenceModel(model.id);
                       setCustomIntelInput('');
                     }}
-                    className={`w-full text-left p-3 rounded-xl border transition-all flex items-start justify-between gap-2 ${
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-start justify-between gap-2 cursor-pointer ${
                       isSelected
-                        ? 'bg-blue-50/80 dark:bg-cyan-950/30 border-blue-600 dark:border-cyan-400 shadow-sm'
-                        : 'bg-white dark:bg-[#070A11] border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                        ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)] shadow-xs'
+                        : 'border-[var(--studio-btn-border)] bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)]'
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white">
+                        <span className="font-semibold text-xs text-[var(--studio-ink)]">
                           {model.name}
                         </span>
-                        <span className="text-[11px] font-semibold text-blue-700 dark:text-cyan-400">
+                        <span className="text-xs font-semibold text-[var(--studio-brass)]">
                           {model.badge}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                      <p className="text-xs text-[var(--studio-ink-muted)] leading-snug">
                         {model.description}
                       </p>
-                      <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                      <p className="text-xs font-mono text-[var(--studio-ink-muted)] truncate">
                         {model.id}
                       </p>
                     </div>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />
+                      <div className="w-5 h-5 rounded-full bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-3 h-3" />
+                      </div>
                     )}
                   </button>
                 );
@@ -305,7 +299,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
             <div className="pt-1">
               <label
                 htmlFor="custom-intel-model"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                className="block text-xs text-[var(--studio-ink-muted)] mb-1.5 font-medium"
               >
                 Or enter any custom Google Vision / Text model ID
               </label>
@@ -315,21 +309,21 @@ const ModelModal: React.FC<ModelModalProps> = ({
                 value={customIntelInput}
                 onChange={(e) => setCustomIntelInput(e.target.value)}
                 placeholder="e.g. gemini-3.5-flash-lite"
-                className="w-full px-3 py-2 min-h-[40px] bg-slate-50 dark:bg-[#070A11] border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 dark:focus:ring-cyan-400"
+                className="w-full px-3.5 py-2.5 min-h-[40px] bg-[var(--studio-well)] border border-[var(--studio-btn-border)] rounded-xl text-xs font-mono text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]/70 focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)]"
               />
             </div>
           </section>
 
           {/* Auto-fallback option */}
-          <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer bg-slate-50 dark:bg-[#070A11] p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
+          <label className="flex items-start gap-2.5 text-xs text-[var(--studio-ink-muted)] cursor-pointer bg-[var(--studio-well)] p-3.5 rounded-xl border border-[var(--studio-rule)]">
             <input
               type="checkbox"
               checked={allowFallback}
               onChange={(e) => setAllowFallback(e.target.checked)}
-              className="mt-0.5 rounded border-slate-300 text-blue-700 dark:text-cyan-500 focus:ring-blue-600 dark:focus:ring-cyan-400"
+              className="mt-0.5 rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)] focus:ring-[var(--studio-accent)]"
             />
             <span>
-              <strong className="font-semibold text-slate-900 dark:text-slate-100">
+              <strong className="font-semibold text-[var(--studio-ink)]">
                 Auto-fallback if a model is unavailable on my key
               </strong>{' '}
               — if Google returns 404 or access restrictions for a newer model, automatically fall back to the next compatible Google model and show which one ran.
@@ -337,13 +331,13 @@ const ModelModal: React.FC<ModelModalProps> = ({
           </label>
 
           {/* Live Google Account Scanner */}
-          <section className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <section className="space-y-3 pt-4 border-t border-[var(--studio-rule)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono">
                   Live Google Model Discovery
                 </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400">
+                <p className="text-xs text-[var(--studio-ink-muted)]">
                   Check Google directly for newly launched models enabled on your API key.
                 </p>
               </div>
@@ -351,7 +345,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                 type="button"
                 onClick={handleScanGoogleModels}
                 disabled={isScanning}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold border border-[var(--studio-btn-border)] bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)] shadow-xs text-[var(--studio-ink)] transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isScanning ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -363,25 +357,25 @@ const ModelModal: React.FC<ModelModalProps> = ({
             </div>
 
             {scanError && (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-start gap-2 p-3.5 rounded-xl bg-[var(--studio-brass)]/10 border border-[var(--studio-brass)]/35 text-xs text-[var(--studio-brass)] font-medium">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{scanError}</span>
               </div>
             )}
 
             {discoveredModels.length > 0 && (
-              <div className="max-h-48 overflow-y-auto custom-scrollbar border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200/70 dark:divide-slate-800">
+              <div className="max-h-48 overflow-y-auto custom-scrollbar rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)]/60 divide-y divide-[var(--studio-rule-soft)]">
                 {discoveredModels.map((item) => (
                   <div
                     key={item.id}
-                    className="p-2.5 flex items-center justify-between gap-3 bg-white dark:bg-[#070A11] text-xs"
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      <p className="font-mono font-semibold text-[var(--studio-ink)] truncate">
                         {item.id}
                       </p>
                       {item.displayName && item.displayName !== item.id && (
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                        <p className="text-xs text-[var(--studio-ink-muted)] truncate">
                           {item.displayName}
                         </p>
                       )}
@@ -395,7 +389,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                             TTS_MODEL_CATALOG.some((m) => m.id === item.id) ? '' : item.id
                           );
                         }}
-                        className="px-2.5 py-1.5 min-h-[34px] rounded bg-blue-50 dark:bg-cyan-950/50 text-blue-700 dark:text-cyan-300 font-semibold hover:bg-blue-100 dark:hover:bg-cyan-900/50"
+                        className="px-2.5 py-1.5 min-h-[32px] rounded-lg border border-[var(--studio-accent)]/35 bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] font-semibold hover:bg-[var(--studio-accent)] hover:text-[var(--studio-accent-ink)] transition-colors cursor-pointer"
                       >
                         Use Speech
                       </button>
@@ -407,7 +401,7 @@ const ModelModal: React.FC<ModelModalProps> = ({
                             INTELLIGENCE_MODEL_CATALOG.some((m) => m.id === item.id) ? '' : item.id
                           );
                         }}
-                        className="px-2.5 py-1.5 min-h-[34px] rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold hover:bg-slate-200 dark:hover:bg-slate-700"
+                        className="px-2.5 py-1.5 min-h-[32px] rounded-lg border border-[var(--studio-btn-border)] bg-[var(--studio-btn)] text-[var(--studio-ink)] font-semibold hover:bg-[var(--studio-btn-hover)] transition-colors cursor-pointer"
                       >
                         Use OCR
                       </button>
@@ -420,25 +414,24 @@ const ModelModal: React.FC<ModelModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] flex justify-end gap-3 shrink-0">
+        <div className="p-5 border-t border-[var(--studio-rule)] bg-[var(--studio-rail)] flex justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 min-h-[40px] text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl transition-colors"
+            className="px-4 py-2.5 min-h-[40px] bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)] border border-[var(--studio-btn-border)] text-sm font-semibold text-[var(--studio-ink)] rounded-xl transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleApplySave}
-            className="px-6 py-2.5 min-h-[40px] bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 rounded-xl font-bold text-sm shadow-sm transition-all flex items-center gap-2"
+            className="px-5 py-2.5 min-h-[40px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs rounded-xl font-semibold text-sm transition-colors flex items-center gap-2 cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>Apply Models</span>
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
 

@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import {
+  compileEmotionScriptToTtsInput,
+  sanitizeInlineIpaForGemini,
+  stripBracketTags,
+  countBracketTags,
+} from '../api/_lib/emotionCompiler.mjs';
+import { IPA_REGEX_SOURCE, isIpaToken, findStraddledIpaStart } from '../utils/ipaUtils.ts';
+
+function loadSplitTextIdeallyFromWorker() {
+  const source = fs.readFileSync(path.resolve('workers/workerBlob.ts'), 'utf8');
+  const startMarker = 'function splitTextIdeally(';
+  const endMarker = '\nself.onmessage =';
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker);
+  assert.ok(start !== -1 && end !== -1, 'Could not locate splitTextIdeally in workers/workerBlob.ts');
+
+  const fnSource = source.slice(start, end);
+  // Unescape template literal double-escaped backslashes from workerBlob.ts
+  const unescaped = fnSource
+    .replaceAll('\\\\n', '\\n')
+    .replaceAll('\\\\u0964', '\\u0964')
+    .replaceAll('\\\\u0965', '\\u0965');
+
+  const context = {
+    findStraddledIpaStart,
+    IPA_REGEX_SOURCE,
+    isIpaToken,
+  };
+  vm.createContext(context);
+  vm.runInContext(`${unescaped}\nglobalThis.splitTextIdeally = splitTextIdeally;`, context);
+  return context.splitTextIdeally;
+}
+
+test('compileEmotionScriptToTtsInput preserves trailing pure style cues without duplicating normal endings', () => {
+  const trailing = compileEmotionScriptToTtsInput(
+    '[excited] Welcome back to the show! [relaxed] [ending]',
+    'Warm creator host'
+  );
+  assert.equal(trailing.inputBlocks.length, 1);
+  const trailingStyle = trailing.inputBlocks[0].annotations?.[0]?.style || '';
+  assert.match(trailingStyle, /EXCITED/i);
+  assert.match(trailingStyle, /RELAXED/i);
+  assert.match(trailingStyle, /CLEAN WARM ENDING/i);
+
+  const normal = compileEmotionScriptToTtsInput(
+    '[excited] Welcome back! [calm] Thanks for listening.',
+    'Warm creator host'
+  );
+  assert.equal(normal.inputBlocks.length, 2);
+  const secondStyle = normal.inputBlocks[1].annotations?.[0]?.style || '';
+  const calmMatches = secondStyle.match(/CALM:/g) || [];
+  assert.equal(calmMatches.length, 1, `Expected calm cue once, got style: ${secondStyle}`);
+  assert.doesNotMatch(secondStyle, /Ending\/trailing cadence:/i);
+});
+
+test('compileEmotionScriptToTtsInput keeps dual-emotion bursts and preserves style when merging burst-only blocks', () => {
+  const crying = compileEmotionScriptToTtsInput(
+    '[crying] I never meant to leave you behind.',
+    'Storyteller'
+  );
+  assert.equal(crying.inputBlocks.length, 1);
+  assert.match(crying.inputBlocks[0].text, /^<sob>\s+I never meant/);
+  assert.match(crying.inputBlocks[0].annotations?.[0]?.style || '', /CRYING WITH REAL TEARS/i);
+
+  const mergedBurst = compileEmotionScriptToTtsInput(
+    'We tried everything. [crying] [short pause]',
+    'Storyteller'
+  );
+  assert.equal(mergedBurst.inputBlocks.length, 1);
+  assert.match(mergedBurst.inputBlocks[0].text, /<sob>/);
+  assert.match(mergedBurst.inputBlocks[0].text, /<short pause>/);
+  assert.match(mergedBurst.inputBlocks[0].annotations?.[0]?.style || '', /CRYING WITH REAL TEARS/i);
+});
+
+test('sanitizeInlineIpaForGemini ignores ratios like 24/7 and and/or while sanitizing real IPA', () => {
+  const ratioResult = sanitizeInlineIpaForGemini('Open 24/7 and/or call 5/10.');
+  assert.equal(ratioResult.cleanedText, 'Open 24/7 and/or call 5/10.');
+  assert.equal(ratioResult.styleNotes.length, 0);
+
+  const ipaResult = sanitizeInlineIpaForGemini('Read /kɪˈtɑːb/ carefully.', [
+    { original: 'kitaab', rendered: '/kɪˈtɑːb/', intendedReading: 'kih-TAAB' },
+  ]);
+  assert.equal(ipaResult.cleanedText, 'Read kitaab carefully.');
+  assert.equal(ipaResult.styleNotes.length, 1);
+  assert.match(ipaResult.styleNotes[0], /kitaab/);
+});
+
+test('stripBracketTags and countBracketTags stay consistent', () => {
+  const script = '[whisper] Listen closely [short pause] to this story. [calm]';
+  assert.equal(countBracketTags(script), 3);
+  assert.equal(stripBracketTags(script), 'Listen closely to this story.');
+});
+
+test('ipaUtils and splitTextIdeally ignore 24/7 ratios and never split real IPA or [emotion] tags', () => {
+  assert.equal(isIpaToken('7'), false);
+  assert.equal(isIpaToken('or'), false);
+  assert.equal(isIpaToken('kɪˈtɑːb'), true);
+
+  const ratioSentence = 'Available 24/7 for everyone who needs fast and/or reliable audio output today.';
+  assert.equal(findStraddledIpaStart(ratioSentence, ratioSentence.indexOf('7') + 1), -1);
+
+  const splitTextIdeally = loadSplitTextIdeallyFromWorker();
+
+  const ipaSentence = 'Please pronounce the word /kɪˈtɑːb/ cleanly during narration tonight.';
+  const ipaChunks = splitTextIdeally(ipaSentence, 30);
+  assert.ok(
+    ipaChunks.some((chunk) => chunk.includes('/kɪˈtɑːb/')),
+    `Expected /kɪˈtɑːb/ intact in chunks: ${JSON.stringify(ipaChunks)}`
+  );
+
+  const tagSentence = 'First line ends here [dramatic whisper] second line begins right after.';
+  const tagChunks = splitTextIdeally(tagSentence, 30);
+  assert.ok(
+    tagChunks.some((chunk) => chunk.includes('[dramatic whisper]')),
+    `Expected [dramatic whisper] intact in chunks: ${JSON.stringify(tagChunks)}`
+  );
+});
+
+test('static path boundary check prevents traversal, null bytes, and sibling-prefix bypass', () => {
+  const distDir = path.resolve('dist');
+  const distPrefix = distDir.endsWith(path.sep) ? distDir : distDir + path.sep;
+
+  const isAllowed = (rawPathname) => {
+    let cleanPath;
+    try {
+      cleanPath = decodeURIComponent(rawPathname.split('?')[0]);
+    } catch {
+      return false;
+    }
+    if (cleanPath.includes('\0')) return false;
+    const candidate = path.resolve(
+      distDir,
+      '.' + (cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`)
+    );
+    return candidate === distDir || candidate.startsWith(distPrefix);
+  };
+
+  assert.equal(isAllowed('/assets/index.js'), true);
+  assert.equal(isAllowed('/'), true);
+  assert.equal(isAllowed('/../package.json'), false);
+  assert.equal(isAllowed('/..%2Fpackage.json'), false);
+  assert.equal(isAllowed('/assets/index.js\0.png'), false);
+  assert.equal(isAllowed('/../dist-evil/secret.txt'), false);
+  assert.equal(isAllowed('/%E0%A4%A'), false);
+});

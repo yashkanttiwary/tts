@@ -4,7 +4,8 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import Tesseract from 'tesseract.js';
-import { extractTextFromImage } from '../services/geminiService';
+import { extractTextFromImage, KeyProvider } from '../services/geminiService';
+import ModalShell from './ModalShell';
 
 // Local bundled PDF worker for reliable offline & sandbox operation
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -13,7 +14,7 @@ interface DocumentScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onExtract: (text: string, mode: 'replace' | 'append') => void;
-  getKeyForRequest: () => string | null;
+  getKeyForRequest: () => KeyProvider;
   hasKeys: boolean;
   selectedLanguage: string;
   hasExistingText: boolean;
@@ -53,8 +54,24 @@ export default function DocumentScannerModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const pdfDocRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
+
+  const destroyLoadedPdf = useCallback(() => {
+    if (pdfDocRef.current) {
+      const doc = pdfDocRef.current;
+      pdfDocRef.current = null;
+      doc.destroy().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      destroyLoadedPdf();
+    };
+  }, [destroyLoadedPdf]);
 
   const resetModalState = useCallback(() => {
+    destroyLoadedPdf();
     setFile(null);
     setFileCategory('unknown');
     setNumPages(0);
@@ -67,7 +84,7 @@ export default function DocumentScannerModal({
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  }, []);
+  }, [destroyLoadedPdf]);
 
   const handleClose = useCallback(() => {
     if (isExtracting) {
@@ -77,19 +94,6 @@ export default function DocumentScannerModal({
     resetModalState();
     onClose();
   }, [isExtracting, onClose, resetModalState]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        handleClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleClose]);
-
-  if (!isOpen) return null;
 
   const getFileTypeCategory = (selectedFile: File): FileTypeCategory => {
     const lowerName = selectedFile.name.toLowerCase();
@@ -121,6 +125,7 @@ export default function DocumentScannerModal({
     setError('');
     setOcrProgress(null);
 
+    destroyLoadedPdf();
     if (category === 'pdf') {
       try {
         const arrayBuffer = await selected.arrayBuffer();
@@ -129,10 +134,12 @@ export default function DocumentScannerModal({
           disableFontFace: true,
           enableXfa: false,
         }).promise;
+        pdfDocRef.current = pdf;
         setNumPages(pdf.numPages);
         setStartPageInput('1');
         setEndPageInput(String(pdf.numPages));
       } catch {
+        destroyLoadedPdf();
         setError('Failed to load PDF. It might be corrupted or password-protected.');
         setFile(null);
         setFileCategory('unknown');
@@ -195,12 +202,16 @@ export default function DocumentScannerModal({
           throw new Error(`Invalid page range. Enter pages between 1 and ${numPages}.`);
         }
 
-        const arrayBuffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({
-          data: arrayBuffer,
-          disableFontFace: true,
-          enableXfa: false,
-        }).promise;
+        let pdf = pdfDocRef.current;
+        if (!pdf) {
+          const arrayBuffer = await file.arrayBuffer();
+          pdf = await pdfjsLib.getDocument({
+            data: arrayBuffer,
+            disableFontFace: true,
+            enableXfa: false,
+          }).promise;
+          pdfDocRef.current = pdf;
+        }
 
         for (let i = parsedStart; i <= parsedEnd; i++) {
           if (controller.signal.aborted) throw new Error('Extraction cancelled.');
@@ -233,7 +244,7 @@ export default function DocumentScannerModal({
           });
           fullText = await extractTextFromImage(
             file,
-            () => getKeyForRequest() || '',
+            getKeyForRequest(),
             controller.signal,
             intelligenceModel
           );
@@ -292,32 +303,29 @@ export default function DocumentScannerModal({
   const getFileIcon = () => {
     switch (fileCategory) {
       case 'image':
-        return <ImageIcon className="w-7 h-7 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />;
+        return <ImageIcon className="w-7 h-7 text-[var(--studio-accent-text)] shrink-0 mt-0.5" />;
       case 'pdf':
-        return <FileCheck className="w-7 h-7 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />;
+        return <FileCheck className="w-7 h-7 text-[var(--studio-accent-text)] shrink-0 mt-0.5" />;
       case 'docx':
       case 'text':
       default:
-        return <FileType className="w-7 h-7 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />;
+        return <FileType className="w-7 h-7 text-[var(--studio-accent-text)] shrink-0 mt-0.5" />;
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-      onClick={handleClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="import-modal-title"
+    <ModalShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      labelledBy="import-modal-title"
+      maxWidthClass="max-w-md"
     >
-      <div
-        className="bg-white dark:bg-[#0D121C] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16]">
-          <div className="flex items-center gap-2.5">
-            <FileText className="w-5 h-5 text-blue-700 dark:text-cyan-400" />
-            <h3 id="import-modal-title" className="font-semibold text-slate-900 dark:text-white">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--studio-rule)] bg-[var(--studio-rail)]">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[var(--studio-accent-soft)] border border-[var(--studio-accent)]/25 flex items-center justify-center text-[var(--studio-accent-text)]">
+              <FileText className="w-5 h-5" />
+            </div>
+            <h3 id="import-modal-title" className="font-semibold text-[var(--studio-ink)]">
               Import Document
             </h3>
           </div>
@@ -325,13 +333,13 @@ export default function DocumentScannerModal({
             type="button"
             onClick={handleClose}
             aria-label="Close import dialog"
-            className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-500 dark:text-slate-400"
+            className="p-2 min-w-[38px] min-h-[38px] flex items-center justify-center bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)] border border-[var(--studio-btn-border)] rounded-xl transition-colors text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto custom-scrollbar">
+        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto custom-scrollbar bg-[var(--studio-paper)]">
           {!file ? (
             <div
               role="button"
@@ -350,19 +358,19 @@ export default function DocumentScannerModal({
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={handleDrop}
-              className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all group text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-cyan-400 ${
+              className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition-colors group text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
                 isDragging
-                  ? 'border-blue-600 dark:border-cyan-400 bg-blue-50/70 dark:bg-cyan-950/20'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-cyan-400 hover:bg-blue-50/40 dark:hover:bg-cyan-950/10'
+                  ? 'border-[var(--studio-accent)] bg-[var(--studio-accent-soft)]'
+                  : 'border-[var(--studio-btn-border)] bg-[var(--studio-well)]/40 hover:border-[var(--studio-accent)] hover:bg-[var(--studio-accent-soft)]/60'
               }`}
             >
-              <div className="w-12 h-12 bg-blue-100 dark:bg-cyan-950/50 rounded-full flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                <Upload className="w-6 h-6 text-blue-700 dark:text-cyan-400" />
+              <div className="w-12 h-12 border border-[var(--studio-accent)]/25 bg-[var(--studio-accent-soft)] rounded-2xl flex items-center justify-center mb-3 transition-transform group-hover:scale-105">
+                <Upload className="w-5 h-5 text-[var(--studio-accent-text)]" />
               </div>
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+              <p className="text-sm font-semibold text-[var(--studio-ink)] mb-1">
                 Click or drag a file here
               </p>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
+              <p className="text-xs text-[var(--studio-ink-muted)]">
                 PDF, DOCX, TXT, MD, or Images (OCR)
               </p>
               <input
@@ -375,13 +383,13 @@ export default function DocumentScannerModal({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-start gap-3.5 p-4 bg-blue-50/70 dark:bg-cyan-950/25 rounded-xl border border-blue-200/80 dark:border-cyan-900/50">
+              <div className="flex items-start gap-3.5 p-4 bg-[var(--studio-well)] rounded-xl border border-[var(--studio-rule)]">
                 {getFileIcon()}
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate" title={file.name}>
+                  <p className="font-semibold text-sm text-[var(--studio-ink)] truncate" title={file.name}>
                     {file.name}
                   </p>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 tabular-nums">
+                  <p className="text-xs text-[var(--studio-ink-muted)] mt-1 tabular-nums font-mono">
                     {fileCategory === 'pdf'
                       ? `${numPages} ${numPages === 1 ? 'page' : 'pages'}`
                       : `${fileCategory.toUpperCase()} · ${(file.size / 1024).toFixed(1)} KB`}
@@ -391,18 +399,18 @@ export default function DocumentScannerModal({
                   type="button"
                   onClick={resetModalState}
                   disabled={isExtracting}
-                  className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 px-2.5 py-1.5 min-h-[36px] rounded transition-colors disabled:opacity-40"
+                  className="text-xs font-semibold text-[var(--studio-ink)] bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)] border border-[var(--studio-btn-border)] shadow-xs px-3 py-1.5 min-h-[34px] rounded-lg transition-colors disabled:opacity-40 cursor-pointer"
                 >
                   Change
                 </button>
               </div>
 
               {fileCategory === 'pdf' && numPages > 0 && (
-                <div className="bg-slate-50 dark:bg-[#070A11] p-4 rounded-xl space-y-3 border border-slate-200 dark:border-slate-800">
-                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">Page range</p>
+                <div className="bg-[var(--studio-well)] p-4 rounded-xl space-y-3 border border-[var(--studio-rule)]">
+                  <p className="text-xs font-semibold text-[var(--studio-ink)]">Page range</p>
                   <div className="flex items-center gap-4">
                     <div className="flex-1">
-                      <label htmlFor="pdf-start-page" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      <label htmlFor="pdf-start-page" className="block text-xs text-[var(--studio-ink-muted)] mb-1">
                         From page
                       </label>
                       <input
@@ -413,11 +421,11 @@ export default function DocumentScannerModal({
                         value={startPageInput}
                         onChange={(e) => setStartPageInput(e.target.value)}
                         onBlur={() => clampPageInput('start')}
-                        className="w-full px-3 py-2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 dark:focus:ring-cyan-400"
+                        className="w-full px-3 py-2 min-h-[40px] bg-[var(--studio-paper)] border border-[var(--studio-btn-border)] rounded-xl text-sm font-mono tabular-nums text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)]"
                       />
                     </div>
                     <div className="flex-1">
-                      <label htmlFor="pdf-end-page" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      <label htmlFor="pdf-end-page" className="block text-xs text-[var(--studio-ink-muted)] mb-1">
                         To page
                       </label>
                       <input
@@ -428,7 +436,7 @@ export default function DocumentScannerModal({
                         value={endPageInput}
                         onChange={(e) => setEndPageInput(e.target.value)}
                         onBlur={() => clampPageInput('end')}
-                        className="w-full px-3 py-2 min-h-[40px] bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 dark:focus:ring-cyan-400"
+                        className="w-full px-3 py-2 min-h-[40px] bg-[var(--studio-paper)] border border-[var(--studio-btn-border)] rounded-xl text-sm font-mono tabular-nums text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)]"
                       />
                     </div>
                   </div>
@@ -436,9 +444,9 @@ export default function DocumentScannerModal({
               )}
 
               {fileCategory === 'image' && (
-                <div className="bg-slate-50 dark:bg-[#070A11] p-3.5 rounded-xl space-y-2.5 border border-slate-200 dark:border-slate-800 text-xs">
-                  <div className="flex items-start gap-2 text-slate-700 dark:text-slate-300">
-                    <ShieldAlert className="w-4 h-4 text-blue-700 dark:text-cyan-400 shrink-0 mt-0.5" />
+                <div className="bg-[var(--studio-well)] p-3.5 rounded-xl space-y-2.5 border border-[var(--studio-rule)] text-xs">
+                  <div className="flex items-start gap-2 text-[var(--studio-ink)]">
+                    <ShieldAlert className="w-4 h-4 text-[var(--studio-accent-text)] shrink-0 mt-0.5" />
                     <p>
                       {hasKeys && !preferOfflineOcr
                         ? 'Image will be processed by Google Gemini Vision OCR for accurate text extraction.'
@@ -446,12 +454,12 @@ export default function DocumentScannerModal({
                     </p>
                   </div>
                   {hasKeys && (
-                    <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                    <label className="flex items-center gap-2 text-[var(--studio-ink-muted)] cursor-pointer pt-1">
                       <input
                         type="checkbox"
                         checked={preferOfflineOcr}
                         onChange={(e) => setPreferOfflineOcr(e.target.checked)}
-                        className="rounded border-slate-300 text-blue-700 dark:text-cyan-500 focus:ring-blue-600 dark:focus:ring-cyan-400"
+                        className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)] focus:ring-[var(--studio-accent)]"
                       />
                       <span>Keep image on device (use offline OCR instead)</span>
                     </label>
@@ -460,19 +468,19 @@ export default function DocumentScannerModal({
               )}
 
               {fileCategory === 'image' && ocrProgress && (
-                <div className="bg-slate-50 dark:bg-[#070A11] p-4 rounded-xl space-y-2 border border-slate-200 dark:border-slate-800">
+                <div className="bg-[var(--studio-well)] p-4 rounded-xl space-y-2 border border-[var(--studio-rule)]">
                   <div className="flex justify-between items-center text-xs">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{ocrProgress.status}</span>
+                    <span className="font-semibold text-[var(--studio-ink)]">{ocrProgress.status}</span>
                     {ocrProgress.progress > 0 && (
-                      <span className="font-mono font-semibold tabular-nums text-blue-700 dark:text-cyan-400">
+                      <span className="font-mono font-semibold tabular-nums text-[var(--studio-accent-text)]">
                         {ocrProgress.progress}%
                       </span>
                     )}
                   </div>
                   {ocrProgress.progress > 0 && (
-                    <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                    <div className="w-full bg-[var(--studio-rule)] rounded-full h-2 overflow-hidden">
                       <div
-                        className="bg-blue-700 dark:bg-cyan-400 h-1.5 rounded-full transition-all duration-300"
+                        className="bg-[var(--studio-accent)] h-2 rounded-full transition-all duration-300"
                         style={{ width: `${ocrProgress.progress}%` }}
                       />
                     </div>
@@ -481,18 +489,18 @@ export default function DocumentScannerModal({
               )}
 
               {hasExistingText && (
-                <div className="bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-xl p-3 space-y-2">
-                  <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                <div className="bg-[var(--studio-brass)]/10 border border-[var(--studio-brass)]/35 rounded-xl p-3.5 space-y-2.5">
+                  <p className="text-xs font-semibold text-[var(--studio-brass)]">
                     Your editor already has text. How should we import?
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setImportMode('replace')}
-                      className={`py-2 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors ${
+                      className={`py-2 px-3 min-h-[38px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                         importMode === 'replace'
-                          ? 'bg-blue-700 dark:bg-cyan-500 text-white dark:text-slate-950 border-blue-700 dark:border-cyan-500'
-                          : 'bg-white dark:bg-[#0D121C] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                          ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)] shadow-xs'
+                          : 'bg-[var(--studio-btn)] text-[var(--studio-ink)] border-[var(--studio-btn-border)] hover:bg-[var(--studio-btn-hover)]'
                       }`}
                     >
                       Replace Draft
@@ -500,10 +508,10 @@ export default function DocumentScannerModal({
                     <button
                       type="button"
                       onClick={() => setImportMode('append')}
-                      className={`py-2 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors ${
+                      className={`py-2 px-3 min-h-[38px] rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                         importMode === 'append'
-                          ? 'bg-blue-700 dark:bg-cyan-500 text-white dark:text-slate-950 border-blue-700 dark:border-cyan-500'
-                          : 'bg-white dark:bg-[#0D121C] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                          ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)] shadow-xs'
+                          : 'bg-[var(--studio-btn)] text-[var(--studio-ink)] border-[var(--studio-btn-border)] hover:bg-[var(--studio-btn-hover)]'
                       }`}
                     >
                       Append to End
@@ -515,17 +523,17 @@ export default function DocumentScannerModal({
           )}
 
           {error && (
-            <div className="p-3 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs sm:text-sm rounded-lg border border-red-200 dark:border-red-900/50">
+            <div className="p-3.5 bg-[var(--studio-tally)]/10 text-[var(--studio-tally)] text-xs sm:text-sm rounded-xl border border-[var(--studio-tally)]/35 font-medium">
               {error}
             </div>
           )}
         </div>
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] flex justify-end gap-3">
+        <div className="p-4 border-t border-[var(--studio-rule)] bg-[var(--studio-rail)] flex justify-end gap-2.5">
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2.5 min-h-[40px] text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            className="px-4 py-2.5 min-h-[40px] bg-[var(--studio-btn)] hover:bg-[var(--studio-btn-hover)] border border-[var(--studio-btn-border)] text-sm font-semibold text-[var(--studio-ink)] rounded-xl transition-colors cursor-pointer"
           >
             {isExtracting ? 'Stop & Cancel' : 'Cancel'}
           </button>
@@ -533,7 +541,7 @@ export default function DocumentScannerModal({
             type="button"
             onClick={handleExtract}
             disabled={!file || isExtracting}
-            className="flex items-center gap-2 bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 px-5 py-2.5 min-h-[40px] rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 shadow-sm"
+            className="flex items-center gap-2 bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs px-5 py-2.5 min-h-[40px] rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
           >
             {isExtracting ? (
               <>
@@ -541,11 +549,13 @@ export default function DocumentScannerModal({
                 <span>Extracting...</span>
               </>
             ) : (
-              <span>{hasExistingText && importMode === 'append' ? 'Append Text' : 'Import Text'}</span>
+              <>
+                <Upload className="w-4 h-4" />
+                <span>{hasExistingText && importMode === 'append' ? 'Append Text' : 'Import Text'}</span>
+              </>
             )}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

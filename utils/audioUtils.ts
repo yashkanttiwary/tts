@@ -114,3 +114,15 @@ export const convertInt16ToFloat32 = (pcmData: Uint8Array): Float32Array => {
   }
   return float32Data;
 };
+
+/**
+ * Encodes a Uint8Array to base64 using chunked conversion to avoid main-thread stalls.
+ */
+export const uint8ToBase64 = (bytes: Uint8Array): string => {
+  const CHUNK_SIZE = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK_SIZE)));
+  }
+  return btoa(parts.join(''));
+};

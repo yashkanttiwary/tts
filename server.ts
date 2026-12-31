@@ -30,26 +30,57 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
 const serveProdStatic = (res: http.ServerResponse, pathname: string) => {
   const distDir = path.resolve(__dirname, 'dist');
-  const cleanPath = decodeURIComponent(pathname.split('?')[0]);
-  const candidate = path.normalize(path.join(distDir, cleanPath === '/' ? 'index.html' : cleanPath));
+  let cleanPath: string;
+  try {
+    cleanPath = decodeURIComponent(pathname.split('?')[0]);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+    res.end('Bad Request');
+    return;
+  }
 
-  // Prevent path traversal outside dist/
-  if (!candidate.startsWith(distDir)) {
-    res.writeHead(403);
+  // Reject null bytes and resolve strictly inside dist/
+  if (cleanPath.includes('\0')) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+    res.end('Bad Request');
+    return;
+  }
+
+  const candidate = path.resolve(distDir, '.' + (cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`));
+  const distPrefix = distDir.endsWith(path.sep) ? distDir : distDir + path.sep;
+
+  // Prevent path traversal and sibling-prefix bypass outside dist/
+  if (candidate !== distDir && !candidate.startsWith(distPrefix)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
     res.end('Forbidden');
     return;
   }
 
-  let filePath = candidate;
+  let filePath = candidate === distDir ? path.join(distDir, 'index.html') : candidate;
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(distDir, 'index.html');
   }
 
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  res.writeHead(200, { 'Content-Type': contentType });
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    ...SECURITY_HEADERS,
+  };
+  if (ext === '.html') {
+    headers['Content-Security-Policy'] =
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com;";
+    headers['Cache-Control'] = 'no-cache';
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(filePath).pipe(res);
 };
 
@@ -68,7 +99,14 @@ async function startServer() {
 
   const server = http.createServer((req, res) => {
     const rawUrl = req.url || '/';
-    const urlObj = new URL(rawUrl, `http://localhost:${PORT}`);
+    let urlObj: URL;
+    try {
+      urlObj = new URL(rawUrl, `http://localhost:${PORT}`);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+      res.end('Bad Request');
+      return;
+    }
     const pathname = urlObj.pathname;
 
     if (pathname.startsWith('/api/gemini/')) {

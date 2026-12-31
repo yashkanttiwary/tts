@@ -49,68 +49,68 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
 
   return (
     <div
-      className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#080C15] px-4 sm:px-5 py-3 space-y-2.5"
+      className="border-b border-[var(--studio-rule)] bg-[var(--studio-well)]/50 px-4 sm:px-5 py-3 space-y-2.5"
       aria-label="Script Optimization Audit"
     >
-      {/* Compact Header Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-slate-100">
-            <ShieldCheck className="w-3.5 h-3.5 text-blue-700 dark:text-cyan-400 shrink-0" />
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs min-w-0">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--studio-ink)]">
+            <ShieldCheck className="w-4 h-4 text-[var(--studio-ready)] shrink-0" />
             <span>VO Optimized</span>
           </span>
 
+          <span aria-hidden="true" className="text-[var(--studio-btn-border)]">·</span>
+
           {result.tagMode === 'six-tag' ? (
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono font-semibold ${
-                sixTagPass
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70'
-                  : 'bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70'
+              className={`inline-flex items-center gap-1 font-mono font-semibold ${
+                sixTagPass ? 'text-[var(--studio-ready)]' : 'text-[var(--studio-brass)]'
               }`}
             >
               {sixTagPass ? (
-                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <AlertTriangle className="w-3 h-3 shrink-0" />
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>
-                {sixTagPass
-                  ? '6-Tag PASS'
-                  : `Tags ${result.sixTagValidation.total}/6`}
-              </span>
+              <span>{sixTagPass ? '6-Tag PASS' : `Tags ${result.sixTagValidation.total}/6`}</span>
             </span>
           ) : (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-[11px] font-mono font-medium text-slate-700 dark:text-slate-300">
-              {result.sixTagValidation.total} flexible tags
+            <span className="font-mono text-[var(--studio-ink-muted)]">
+              {result.sixTagValidation.total} flexible cues
             </span>
           )}
 
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D121C] text-[11px] font-mono text-slate-700 dark:text-slate-300">
+          <span aria-hidden="true" className="text-[var(--studio-btn-border)]">·</span>
+
+          <span className="font-mono text-[var(--studio-ink-muted)]">
             IPA: {result.ipaStatus}
           </span>
 
           {fidelityNeedsReviewCount > 0 && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-[11px] font-semibold text-amber-900 dark:text-amber-300">
-              <AlertTriangle className="w-3 h-3 shrink-0" />
-              <span>{fidelityNeedsReviewCount} review</span>
-            </span>
+            <>
+              <span aria-hidden="true" className="text-[var(--studio-btn-border)]">·</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-brass)]">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{fidelityNeedsReviewCount} review</span>
+              </span>
+            </>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleCopyFinal}
-            className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D121C] text-[11px] font-semibold text-slate-800 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] transition-colors whitespace-nowrap"
           >
             {copiedFinal ? (
               <>
-                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-[var(--studio-ready)]" />
                 <span>Copied</span>
               </>
             ) : (
               <>
-                <Copy className="w-3 h-3" />
+                <Copy className="w-3.5 h-3.5" />
                 <span>Copy Final</span>
               </>
             )}
@@ -120,9 +120,9 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
             type="button"
             onClick={onRestoreOriginal}
             title="Restore the exact untouched VO_ORIGINAL script"
-            className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0D121C] text-[11px] font-semibold text-slate-800 dark:text-slate-200 hover:text-blue-700 dark:hover:text-cyan-300 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-accent)]/40 text-xs font-semibold text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] transition-colors whitespace-nowrap"
           >
-            <RotateCcw className="w-3 h-3" />
+            <RotateCcw className="w-3.5 h-3.5" />
             <span>Restore Original</span>
           </button>
 
@@ -131,7 +131,7 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
             aria-label={expanded ? 'Collapse optimization audit' : 'Expand optimization audit'}
-            className="inline-flex items-center gap-1 px-2 py-1 min-h-[30px] rounded-md text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors"
           >
             <span>Audit</span>
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -141,17 +141,16 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
             type="button"
             onClick={onDismiss}
             aria-label="Dismiss optimization audit"
-            className="p-1 min-w-[30px] min-h-[30px] flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+            className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Expandable Audit Details */}
       {expanded && (
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B101B] p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Optimization audit tabs">
+        <div className="pt-2.5 border-t border-[var(--studio-rule)] space-y-2.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Optimization audit tabs">
             {(
               [
                 { id: 'summary', label: 'Summary', icon: ShieldCheck },
@@ -162,7 +161,7 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
                 },
                 {
                   id: 'tags',
-                  label: `Tags (${result.sixTagValidation.total})`,
+                  label: `Cues (${result.sixTagValidation.total})`,
                   icon: Tag,
                 },
                 {
@@ -170,7 +169,7 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
                   label: `Fidelity (${result.sourceFidelityAudit.length})`,
                   icon: CheckCircle2,
                 },
-                { id: 'original', label: 'VO_ORIGINAL', icon: FileText },
+                { id: 'original', label: 'Original', icon: FileText },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -182,13 +181,13 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                     selected
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                      ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                      : 'bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                   }`}
                 >
-                  <Icon className="w-3 h-3 shrink-0" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -196,9 +195,9 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
           </div>
 
           {activeTab === 'summary' && (
-            <div className="space-y-2 text-xs text-slate-800 dark:text-slate-200">
-              <p>{result.summary}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-slate-600 dark:text-slate-400">
+            <div className="p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] space-y-1.5 text-xs text-[var(--studio-ink)]">
+              <p className="leading-relaxed">{result.summary}</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[var(--studio-ink-muted)]">
                 <span>Status: {result.scriptStatus}</span>
                 <span>Audio QC: {result.audioReadiness}</span>
                 <span>
@@ -206,7 +205,7 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
                 </span>
               </div>
               {result.tagMode === 'six-tag' && !sixTagPass && result.sixTagValidation.issues.length > 0 && (
-                <ul className="list-disc list-inside text-[11px] text-amber-900 dark:text-amber-300 space-y-0.5">
+                <ul className="list-disc list-inside text-[var(--studio-brass)] space-y-0.5">
                   {result.sixTagValidation.issues.map((issue, idx) => (
                     <li key={idx}>{issue}</li>
                   ))}
@@ -216,30 +215,27 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
           )}
 
           {activeTab === 'pronunciation' && (
-            <div className="max-h-44 overflow-y-auto custom-scrollbar space-y-1.5">
+            <div className="max-h-44 overflow-y-auto custom-scrollbar p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] divide-y divide-[var(--studio-rule-soft)]">
               {result.pronunciationMap.length === 0 ? (
-                <p className="text-xs text-slate-600 dark:text-slate-400">
+                <p className="text-xs text-[var(--studio-ink-muted)] py-1">
                   No special IPA or high-risk number/acronym changes needed ({result.ipaStatus}).
                 </p>
               ) : (
                 result.pronunciationMap.map((item, idx) => (
-                  <div
-                    key={`${item.original}-${idx}`}
-                    className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] px-2.5 py-2 text-[11px] space-y-0.5"
-                  >
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  <div key={`${item.original}-${idx}`} className="py-2 first:pt-0 last:pb-0 text-xs space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-2">
+                      <span className="font-mono font-semibold text-[var(--studio-ink)]">
                         {item.original}
                       </span>
-                      <span aria-hidden="true" className="text-slate-400">→</span>
-                      <span className="font-mono font-semibold text-violet-700 dark:text-violet-300">
+                      <span aria-hidden="true" className="text-[var(--studio-ink-muted)]">→</span>
+                      <span className="font-mono font-semibold text-[var(--studio-indigo)]">
                         {item.rendered}
                       </span>
-                      <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                      <span className="ml-auto font-mono text-[var(--studio-ink-muted)]">
                         {item.confidence}
                       </span>
                     </div>
-                    <p className="text-slate-600 dark:text-slate-400">
+                    <p className="text-[var(--studio-ink-muted)]">
                       {item.intendedReading} · {item.reason}
                     </p>
                   </div>
@@ -249,53 +245,49 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
           )}
 
           {activeTab === 'tags' && (
-            <div className="max-h-44 overflow-y-auto custom-scrollbar space-y-1.5">
-              <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+            <div className="max-h-44 overflow-y-auto custom-scrollbar p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] space-y-1">
+              <div className="flex flex-wrap gap-2 font-mono text-xs text-[var(--studio-ink-muted)] pb-1">
                 <span>Body: {result.sixTagValidation.bodyCount}</span>
                 <span>·</span>
                 <span>Ending pair: {result.sixTagValidation.suffixExact ? '[relaxed] [ending]' : 'missing'}</span>
                 <span>·</span>
                 <span>Total: {result.sixTagValidation.total}</span>
               </div>
-              {result.deliveryTagAudit.map((entry, idx) => (
-                <div
-                  key={`${entry.tag}-${idx}`}
-                  className="flex flex-wrap items-baseline gap-2 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] px-2.5 py-1.5 text-[11px]"
-                >
-                  <span className="font-mono font-semibold text-blue-800 dark:text-cyan-300 shrink-0">
-                    {entry.tag}
-                  </span>
-                  <span className="text-slate-700 dark:text-slate-300 min-w-0 flex-1">
-                    {entry.reason}
-                  </span>
-                </div>
-              ))}
+              <div className="divide-y divide-[var(--studio-rule-soft)]">
+                {result.deliveryTagAudit.map((entry, idx) => (
+                  <div key={`${entry.tag}-${idx}`} className="flex flex-wrap items-baseline gap-2 py-1.5 text-xs">
+                    <span className="font-mono font-semibold text-[var(--studio-accent-text)] shrink-0">
+                      {entry.tag}
+                    </span>
+                    <span className="text-[var(--studio-ink)] min-w-0 flex-1">
+                      {entry.reason}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
           {activeTab === 'fidelity' && (
-            <div className="max-h-44 overflow-y-auto custom-scrollbar space-y-1.5">
+            <div className="max-h-44 overflow-y-auto custom-scrollbar p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] divide-y divide-[var(--studio-rule-soft)]">
               {result.sourceFidelityAudit.map((entry, idx) => {
                 const ok = entry.status.toUpperCase() === 'PASS';
                 return (
-                  <div
-                    key={`${entry.check}-${idx}`}
-                    className="flex items-start gap-2 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] px-2.5 py-1.5 text-[11px]"
-                  >
+                  <div key={`${entry.check}-${idx}`} className="flex items-start gap-2 py-2 first:pt-0 last:pb-0 text-xs">
                     {ok ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--studio-ready)] shrink-0 mt-0.5" />
                     ) : (
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <AlertTriangle className="w-3.5 h-3.5 text-[var(--studio-brass)] shrink-0 mt-0.5" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="font-semibold text-[var(--studio-ink)]">
                         {entry.check}
                       </span>
-                      <span className="mx-1.5 text-slate-400">·</span>
-                      <span className={ok ? 'text-emerald-700 dark:text-emerald-300 font-mono' : 'text-amber-800 dark:text-amber-300 font-mono'}>
+                      <span className="mx-1.5 text-[var(--studio-ink-muted)]">·</span>
+                      <span className={ok ? 'text-[var(--studio-ready)] font-mono' : 'text-[var(--studio-brass)] font-mono'}>
                         {entry.status}
                       </span>
-                      <p className="text-slate-600 dark:text-slate-400">{entry.note}</p>
+                      <p className="text-[var(--studio-ink-muted)]">{entry.note}</p>
                     </div>
                   </div>
                 );
@@ -304,7 +296,7 @@ const ScriptOptimizerPanel: React.FC<ScriptOptimizerPanelProps> = ({
           )}
 
           {activeTab === 'original' && (
-            <pre className="max-h-44 overflow-y-auto custom-scrollbar rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] p-2.5 text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words font-sans">
+            <pre className="max-h-44 overflow-y-auto custom-scrollbar p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-xs text-[var(--studio-ink)] whitespace-pre-wrap break-words font-sans leading-relaxed">
               {result.voOriginal}
             </pre>
           )}

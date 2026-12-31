@@ -6,6 +6,7 @@ export const VOICE_STYLE_CATEGORIES: PresetCategory[] = [
   'Cinema & Drama',
   'Books & Docs',
   'Robots & Calm',
+  'Poetry & Music',
   'User Prompts',
 ];
 
@@ -318,5 +319,43 @@ Pacing & Rhythm: Gliding and breath-locked. Ultra-slow phrases shaped to end on 
 Emotional Range: Unshakable stillness and gentle safety—zero urgency, zero hooks, zero bright pitch spikes anywhere in the read.
 Articulation & Nuance: Cushioned, blunted consonants (t, k, p softly rounded), gentle slow exhale fade-offs at phrase tails, whisper-light unhurried breath sounds keeping real human presence.
 Script Triggers: Slows even deeper on body cues, counting, or visual imagery; dissolves volume gradually toward quiet near-whisper across closing paragraphs.`,
+  },
+
+  // --- Poetry & Music ---
+  {
+    label: 'Poet',
+    category: 'Poetry & Music',
+    subtitle: 'Measured, image-driven verse',
+    tooltip: 'Measured, image-driven verse',
+    prompt: `Persona: A writer standing in a quiet room reading aloud from a worn notebook to hear whether each line actually holds weight—speaking to the image itself rather than performing for applause.
+Vocal Tone: Unpolished, close-mic mid-chest voice with dry acoustic stillness and faint throat intimacy. Soft air rides beneath long open vowels without stage-declamation boom.
+Pacing & Rhythm: Meter-conscious and slightly suspended. Respects line breaks with clean 0.4–0.8s hanging pauses even where punctuation is absent, leaning lightly on stressed syllables so the rhythm breathes like a pulse rather than falling into a sing-song pattern.
+Emotional Range: Quiet contemplation layered with subtle ache—wonder, longing, or unease held gently beneath the surface instead of pushed loudly.
+Articulation & Nuance: Crisp, tactile weight on imagery nouns and consonant textures; lets vowel tails linger briefly on rhyming or mirrored words; faint audible breath resets cleanly between stanzas.
+Script Triggers: Suspends pitch slightly at unfinished line breaks; slows marginally over metaphor-heavy or repeated words; lowers volume into still weight on closing lines.`,
+  },
+  {
+    label: 'Shayar',
+    category: 'Poetry & Music',
+    subtitle: 'Couplet cadence, quiet ache',
+    tooltip: 'Couplet cadence, quiet ache',
+    prompt: `Persona: A seasoned shayar sitting in a dim, intimate mehfil—unhurried, resting comfortably in the silence, delivering a two-line sher directly to the one person across the room who truly understands the heartbreak.
+Vocal Tone: Deeply seated, slightly raspy velvety low-mid chest resonance with warm close-mic proximity. Carries a lived-in, late-night grain across held open vowels (aa, oo, ee).
+Pacing & Rhythm: Anchored to the two-line couplet turn. Glides smoothly through the opening setup line (misra-e-ula), holds a suspended 0.8–1.2s pause before the pivot, then unfolds the second line (misra-e-sani) slightly slower so the punch or irony lands squarely on the rhyming cadence and refrain (qaafiya and radif).
+Emotional Range: Restrained longing (dard), wry romantic surrender, and quiet defiance—the grief hits harder precisely because the voice accepts it calmly rather than weeping or shouting.
+Articulation & Nuance: Authentic, relaxed weight on nuqta consonants (q, kh, gh, z, f) and classical elongations without stiffening into a formal lecture. A faint bitter exhale or knowing half-smile leaks into ironic lines, softening gently toward trailing endings.
+Script Triggers: Drops tempo and adds chest breath weight on the second line of a couplet; gently stretches recurring refrain phrases; slips almost into a murmured confession on closing couplets or the poet's pen name (takhallus).`,
+  },
+  {
+    label: 'Singer',
+    category: 'Poetry & Music',
+    subtitle: 'Melodic, breath-held phrasing',
+    tooltip: 'Melodic, breath-held phrasing',
+    prompt: `Persona: A studio vocalist leaning two inches from a pop filter during an intimate acoustic take—prioritizing breath control, smooth phrasing, and emotional pull over sheer volume.
+Vocal Tone: Open, lifted chest-and-head resonance with smooth harmonic ring rather than flat spoken cadence. Airy softness wraps quieter high notes while fuller chest support anchors heavier lines.
+Pacing & Rhythm: Elastic, legato-driven flow. Glides continuously across linked vowels instead of chopping syllables like ordinary speech, gently sustaining phrase-end vowels and tucking quick musical breaths precisely into phrasing gaps.
+Emotional Range: Vulnerable longing, swelling lift, and cathartic release—building intensity smoothly across rising lines before exhaling softly into quiet resolution.
+Articulation & Nuance: Softened percussive consonants (t, k, p) so the continuous melodic line stays unbroken; subtle pitch shimmer on extended vowels; faint emotional breath onset before delicate opening words.
+Script Triggers: Elongates vowels naturally on emotional anchor words, refrains, or line endings; tapers volume smoothly into airy stillness on sparse closing lines; lifts brightness and chest weight across chorus-like repetitions.`,
   },
 ];

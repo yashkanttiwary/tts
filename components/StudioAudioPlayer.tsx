@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Play, Pause, Download, Gauge, ChevronDown, ChevronUp } from 'lucide-react';
+import { Play, Pause, Download, ChevronDown, ChevronUp, AlertCircle, ListMusic } from 'lucide-react';
+import TapeDeckVisualizer from './TapeDeckVisualizer';
 
 interface StudioAudioPlayerProps {
   audioRef: React.RefObject<HTMLAudioElement | null>;
@@ -14,6 +15,7 @@ interface StudioAudioPlayerProps {
   onMediaPlay: () => void;
   onMediaPause: () => void;
   onMediaEnded: () => void;
+  isDarkMode?: boolean;
 }
 
 const formatSeconds = (sec: number): string => {
@@ -37,25 +39,29 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
   onMediaPlay,
   onMediaPause,
   onMediaEnded,
+  isDarkMode = true,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [playbackError, setPlaybackError] = useState('');
 
   useEffect(() => {
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    setPlaybackError('');
   }, [audioUrl]);
 
   const togglePlay = async () => {
     const el = audioRef.current;
     if (!el) return;
+    setPlaybackError('');
     if (el.paused) {
       try {
         await el.play();
       } catch {
-        // Play blocked or interrupted
+        setPlaybackError('Playback could not start. Press Play again or download the WAV file.');
       }
     } else {
       el.pause();
@@ -73,7 +79,7 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
-    <div className="w-full flex flex-col">
+    <div className="w-full flex flex-col gap-3">
       <audio
         ref={audioRef}
         src={audioUrl}
@@ -109,16 +115,41 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
           setIsPlaying(false);
           onMediaEnded();
         }}
+        onError={() => {
+          setIsPlaying(false);
+          setPlaybackError('Audio failed to decode. Try downloading the WAV file or recording again.');
+        }}
         className="hidden"
       />
 
-      {/* Primary Transport & Scrubber Row */}
-      <div className="flex items-center gap-3 px-3.5 py-2.5">
+      {playbackError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--studio-tally)] bg-[var(--studio-tally)]/10 rounded-xl border border-[var(--studio-tally)]/25"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span className="flex-1">{playbackError}</span>
+        </div>
+      )}
+
+      {/* Primary Transport Row */}
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+        <div className="hidden sm:block shrink-0">
+          <TapeDeckVisualizer
+            analyser={null}
+            isActive={isPlaying}
+            isRecording={false}
+            isDarkMode={isDarkMode}
+            progress={progressPct}
+            compact
+          />
+        </div>
+
         <button
           type="button"
           onClick={togglePlay}
           aria-label={isPlaying ? 'Pause generated speech' : 'Play generated speech'}
-          className="w-10 h-10 rounded-lg bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 flex items-center justify-center shrink-0 transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          className="w-11 h-11 rounded-full bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white shadow-sm flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
         >
           {isPlaying ? (
             <Pause className="w-4 h-4 fill-current" />
@@ -127,18 +158,12 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
           )}
         </button>
 
-        <div className="flex-1 min-w-0 flex items-center gap-2.5">
-          <span className="text-xs font-mono tabular-nums text-slate-700 dark:text-cyan-300 w-10 text-right shrink-0">
+        <div className="flex-1 min-w-[160px] flex items-center gap-2.5">
+          <span className="text-xs font-mono font-semibold tabular-nums text-[var(--studio-ink)] w-10 text-right shrink-0">
             {formatSeconds(currentTime)}
           </span>
 
-          <div className="relative flex-1 flex items-center h-6">
-            <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-blue-600 to-cyan-400 transition-[width] duration-75"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
+          <div className="relative flex-1 flex items-center h-8">
             <input
               type="range"
               min={0}
@@ -147,60 +172,76 @@ const StudioAudioPlayer: React.FC<StudioAudioPlayerProps> = ({
               value={Math.min(currentTime, duration > 0 ? duration : 1)}
               onChange={handleSeek}
               aria-label="Audio playback position"
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              className="tape-range absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
             />
+            <div className="tape-track w-full h-1.5 bg-[var(--studio-rule)] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[var(--studio-accent)] rounded-full transition-[width] duration-75"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
           </div>
 
-          <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400 w-10 shrink-0">
+          <span className="text-xs font-mono tabular-nums text-[var(--studio-ink-muted)] w-10 shrink-0">
             {formatSeconds(duration)}
           </span>
         </div>
       </div>
 
-      {/* Export, Segments & Speed Detents */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080B12]">
+      {/* Export, Takes & Speed Segmented Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-[var(--studio-rule)]">
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={onDownload}
-            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--studio-ready-soft)] text-[var(--studio-ready)] border border-[var(--studio-ready)]/35 hover:bg-[var(--studio-ready)]/18 shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Download Full Audio (.wav)</span>
+            <span>Download Audio (.wav)</span>
           </button>
 
           {segmentCount > 1 && (
             <button
               type="button"
               onClick={onToggleSegments}
-              className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-cyan-500/60 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
             >
+              <ListMusic className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
               <span>Takes ({segmentCount})</span>
               {showSegmentsList ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+                <ChevronUp className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
               )}
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
-          <Gauge className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 mr-1" />
-          {speedOptions.map((rate) => (
-            <button
-              key={rate}
-              type="button"
-              onClick={() => onSpeedChange(rate)}
-              className={`px-2.5 py-1.5 min-h-[40px] rounded-md text-xs font-mono tabular-nums font-bold transition-colors ${
-                playbackRate === rate
-                  ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 dark:hover:border-cyan-500/50'
-              }`}
-            >
-              {rate}x
-            </button>
-          ))}
+        <div
+          className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+          role="group"
+          aria-label="Playback speed"
+        >
+          <span className="px-2 text-[11px] font-semibold text-[var(--studio-ink-muted)]">
+            Speed
+          </span>
+          {speedOptions.map((rate) => {
+            const active = playbackRate === rate;
+            return (
+              <button
+                key={rate}
+                type="button"
+                onClick={() => onSpeedChange(rate)}
+                className={`px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-mono font-semibold tabular-nums transition-all ${
+                  active
+                    ? 'bg-[var(--studio-btn)] text-[var(--studio-accent-text)] shadow-xs border border-[var(--studio-rule)]'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                }`}
+              >
+                {rate}x
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

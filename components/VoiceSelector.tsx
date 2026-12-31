@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { VoiceOption } from '../types';
-import { Play, Square, Loader2, AlertCircle } from 'lucide-react';
+import { Play, Square, Loader2, AlertCircle, Mic, Check } from 'lucide-react';
 
 interface VoiceSelectorProps {
   voices: VoiceOption[];
@@ -35,7 +35,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
     audio.onerror = () => {
       setPlayingVoice(null);
       setLoadingVoice(null);
-      setPreviewError('Could not play voice sample.');
+      setPreviewError('Could not play voice sample. Try again or check your API key.');
     };
     return () => {
       audio.pause();
@@ -46,7 +46,6 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
     };
   }, []);
 
-  // External stop trigger (e.g., when generation or finished playback starts)
   useEffect(() => {
     if (stopSignal > 0 && audioRef.current) {
       audioRef.current.pause();
@@ -95,7 +94,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
         setPlayingVoice(voiceName);
       }
     } catch (err: any) {
-      setPreviewError(err?.message || 'Voice sample failed.');
+      setPreviewError(err?.message || 'Voice sample could not load.');
       setPlayingVoice(null);
     } finally {
       setLoadingVoice(null);
@@ -103,46 +102,59 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   };
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono">
-          Voice Talent ({voices.length})
-        </span>
-
-        <div
-          className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-800"
-          role="group"
-          aria-label="Filter voices by gender"
-        >
-          {(['all', 'Female', 'Male'] as const).map((tab) => {
-            const active = genderFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setGenderFilter(tab)}
-                className={`px-2 py-1 min-h-[32px] sm:min-h-[28px] rounded-md text-[11px] font-bold transition-colors ${
-                  active
-                    ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-cyan-300 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {tab === 'all' ? 'All' : tab}
-              </button>
-            );
-          })}
+    <div className="space-y-3">
+      {/* Section Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
+            <Mic className="w-3.5 h-3.5" />
+          </div>
+          <h2 className="text-sm font-semibold text-[var(--studio-ink)] truncate">
+            Voice Cast
+          </h2>
+          <span className="text-xs font-mono text-[var(--studio-ink-muted)] tabular-nums">
+            {voices.length}
+          </span>
         </div>
       </div>
 
+      {/* Apple Segmented Gender Filter */}
+      <div
+        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+        role="group"
+        aria-label="Filter voices by gender"
+      >
+        {(['all', 'Female', 'Male'] as const).map((tab) => {
+          const active = genderFilter === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setGenderFilter(tab)}
+              className={`py-1.5 min-h-[32px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
+                active
+                  ? 'bg-[var(--studio-btn)] text-[var(--studio-ink)] shadow-xs border border-[var(--studio-rule)]'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+              }`}
+            >
+              {tab === 'all' ? 'All' : tab}
+            </button>
+          );
+        })}
+      </div>
+
       {previewError && (
-        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 text-xs text-red-800 dark:text-red-300">
+        <div
+          role="alert"
+          className="flex items-start gap-2 py-2.5 px-3 rounded-xl bg-[var(--studio-tally)]/10 border border-[var(--studio-tally)]/25 text-xs text-[var(--studio-tally)]"
+        >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span className="flex-1">{previewError}</span>
         </div>
       )}
 
       <div
-        className="max-h-[296px] overflow-y-auto custom-scrollbar divide-y divide-slate-200/80 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-[#090D16]"
+        className="max-h-[290px] lg:max-h-[360px] overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5"
         role="radiogroup"
         aria-label="Voice Persona"
       >
@@ -154,60 +166,38 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
           return (
             <div
               key={voice.name}
-              className={`relative flex items-center justify-between gap-2 px-3 py-2 transition-colors ${
+              className={`flex items-center justify-between gap-2 p-1.5 rounded-xl border transition-all ${
                 isSelected
-                  ? 'bg-blue-50/80 dark:bg-cyan-950/30'
-                  : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/60'
+                  : 'bg-[var(--studio-well)]/45 border-[var(--studio-rule)] hover:border-[var(--studio-btn-border)] hover:bg-[var(--studio-well)]'
               } ${disabled ? 'opacity-60' : ''}`}
             >
-              {isSelected && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-blue-600 dark:bg-cyan-400"
-                />
-              )}
-
               <button
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
                 disabled={disabled}
                 onClick={() => onSelect(voice.name)}
-                className="flex-1 min-w-0 min-h-[40px] flex items-center gap-2.5 text-left py-1 pl-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed"
+                className="flex-1 min-w-0 min-h-[42px] flex flex-col justify-center text-left pl-2 pr-1 py-0.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:cursor-not-allowed"
               >
-                <span
-                  aria-hidden="true"
-                  className={`w-2 h-2 rounded-full shrink-0 transition-all ${
-                    isSelected
-                      ? 'bg-blue-600 dark:bg-cyan-400 dark:shadow-[0_0_8px_rgba(34,211,238,0.8)]'
-                      : 'bg-slate-300 dark:bg-slate-700'
-                  }`}
-                />
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-sm font-bold truncate ${
-                        isSelected
-                          ? 'text-slate-950 dark:text-white'
-                          : 'text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      {voice.name}
-                    </span>
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 shrink-0">
-                      {voice.gender}
-                    </span>
-                    {voice.sampleUrl && (
-                      <span className="text-[10px] font-mono font-bold uppercase tracking-wide text-blue-700 dark:text-cyan-400 shrink-0">
-                        Instant
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                    {voice.style}
-                  </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`text-sm font-semibold truncate ${
+                      isSelected ? 'text-[var(--studio-accent-text)]' : 'text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    {voice.name}
+                  </span>
+                  {isSelected && (
+                    <Check className="w-3.5 h-3.5 text-[var(--studio-accent-text)] shrink-0" />
+                  )}
+                  <span className="ml-auto text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
+                    {voice.gender}
+                  </span>
                 </div>
+                <p className="text-xs text-[var(--studio-ink-muted)] truncate leading-snug">
+                  {voice.style}
+                </p>
               </button>
 
               <button
@@ -216,23 +206,19 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 disabled={disabled || (loadingVoice !== null && !isLoading)}
                 aria-label={isPlaying ? `Stop ${voice.name} preview` : `Preview ${voice.name} voice`}
                 aria-pressed={isPlaying}
-                title={
-                  isPlaying
-                    ? `Stop ${voice.name} sample`
-                    : voice.sampleUrl
-                    ? `Instant studio sample (${voice.name})`
-                    : `Audition ${voice.name}`
-                }
-                className={`w-10 h-10 rounded-lg shrink-0 flex items-center justify-center border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed ${
+                title={isPlaying ? `Stop ${voice.name} preview` : `Play ${voice.name} preview`}
+                className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center border shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:opacity-40 disabled:cursor-not-allowed ${
                   isPlaying || isLoading
-                    ? 'bg-blue-700 dark:bg-cyan-500 border-blue-700 dark:border-cyan-500 text-white dark:text-slate-950'
-                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-600 dark:hover:border-cyan-400 hover:text-blue-700 dark:hover:text-cyan-300'
+                    ? 'bg-[var(--studio-tally-bg)] border-[var(--studio-tally-bg)] text-white'
+                    : isSelected
+                    ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white hover:bg-[var(--studio-accent-hover)]'
+                    : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-accent-text)]'
                 }`}
               >
                 {isLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : isPlaying ? (
-                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <Square className="w-3 h-3 fill-current" />
                 ) : (
                   <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                 )}

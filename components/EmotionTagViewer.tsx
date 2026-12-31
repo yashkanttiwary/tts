@@ -1,6 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { BRACKET_TAG_REGEX, classifyEmotionTag, EmotionTagKind } from '../data/emotionTags';
+import { createIpaRegex, isIpaToken } from '../utils/ipaUtils';
 
 interface EmotionTagViewerProps {
   text: string;
@@ -10,27 +11,19 @@ interface EmotionTagViewerProps {
 
 const TAG_STYLE_BY_KIND: Record<EmotionTagKind, string> = {
   emotion:
-    'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-200 dark:border-indigo-700/70 dark:hover:bg-indigo-900/70',
+    'text-[#4338CA] bg-[#5856D6]/[0.09] border-[#5856D6]/25 hover:bg-[#5856D6]/[0.16] dark:text-[#C4C3FF] dark:bg-[#9D9BFF]/[0.14] dark:border-[#9D9BFF]/30 dark:hover:bg-[#9D9BFF]/[0.22]',
   delivery:
-    'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100 dark:bg-cyan-950/60 dark:text-cyan-200 dark:border-cyan-700/70 dark:hover:bg-cyan-900/70',
+    'text-[#005BB5] bg-[#0071E3]/[0.09] border-[#0071E3]/25 hover:bg-[#0071E3]/[0.16] dark:text-[#7DC1FF] dark:bg-[#0A84FF]/[0.14] dark:border-[#0A84FF]/30 dark:hover:bg-[#0A84FF]/[0.22]',
   pause:
-    'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700/70',
+    'text-[#92400E] bg-[#B45309]/[0.09] border-[#B45309]/25 hover:bg-[#B45309]/[0.16] dark:text-[#FCD37D] dark:bg-[#F5B841]/[0.14] dark:border-[#F5B841]/30 dark:hover:bg-[#F5B841]/[0.22]',
   reaction:
-    'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700/70',
-};
-
-const IPA_REGEX = /(^|[\s([{"'“‘—–-])\/([^\s/\r\n][^/\r\n]{0,58}?)\/(?=$|[\s.,!?;:)\]}"'”’—–-])/g;
-const isIpaToken = (inner: string) => {
-  const s = inner.trim();
-  if (!s || /[:;!?]/.test(s) || /^\d+$/.test(s)) return false;
-  if (/^(?:and|or|yes|no|am|pm|w|h|kg|gb|tb|km|hr|min|sec)$/i.test(s)) return false;
-  return /[ːˈˌəɪʊɛɔæɑɒʌɜɾʃʒθðŋɲʈɖɳɽɡ͡ʔɦβɸχɣʁʕħ̃]/.test(s) || /^[a-z]+(?:\.[a-z]+)+$/i.test(s);
+    'text-[#B91C1C] bg-[#D93025]/[0.09] border-[#D93025]/25 hover:bg-[#D93025]/[0.16] dark:text-[#FF8C86] dark:bg-[#FF453A]/[0.14] dark:border-[#FF453A]/30 dark:hover:bg-[#FF453A]/[0.22]',
 };
 
 const renderTextWithIpa = (segment: string, keyPrefix: string): React.ReactNode[] => {
   if (!segment.includes('/')) return [<span key={keyPrefix}>{segment}</span>];
   const out: React.ReactNode[] = [];
-  const re = new RegExp(IPA_REGEX.source, 'g');
+  const re = createIpaRegex();
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -47,7 +40,7 @@ const renderTextWithIpa = (segment: string, keyPrefix: string): React.ReactNode[
         <span
           key={`${keyPrefix}-ipa-${i++}`}
           title="Inline IPA pronunciation guide (kept for copy/export; converted cleanly for Gemini TTS)"
-          className="inline-block mx-0.5 px-1.5 py-0.5 rounded-md border border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800/70 dark:bg-violet-950/50 dark:text-violet-200 font-mono text-[0.82em] align-baseline"
+          className="inline-block mx-0.5 px-1.5 py-0.5 rounded-md border border-[#5856D6]/25 bg-[#5856D6]/[0.08] text-[#4338CA] dark:border-[#9D9BFF]/30 dark:bg-[#9D9BFF]/[0.14] dark:text-[#C4C3FF] font-mono text-[0.82em] align-baseline"
         >
           /{inner}/
         </span>
@@ -110,14 +103,14 @@ const EmotionTagViewer: React.FC<EmotionTagViewerProps> = ({
 
   return (
     <div
-      className="w-full h-full min-h-[260px] max-h-[460px] lg:max-h-[500px] overflow-y-auto p-5 sm:p-7 text-base leading-[1.85] text-slate-900 dark:text-slate-100 whitespace-pre-wrap break-words custom-scrollbar cursor-text"
+      className="w-full h-full min-h-[280px] lg:min-h-[380px] max-h-[560px] overflow-y-auto px-5 py-6 sm:px-7 sm:py-6 text-base leading-[1.85] text-[var(--studio-ink)] whitespace-pre-wrap break-words custom-scrollbar cursor-text"
       onClick={onSwitchToEdit}
       aria-label="Emotion tag preview"
     >
       {nodes.length > 0 ? (
         nodes
       ) : (
-        <span className="text-slate-500 dark:text-slate-400">
+        <span className="text-[var(--studio-ink-muted)]">
           Write or paste your script here...
         </span>
       )}

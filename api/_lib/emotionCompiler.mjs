@@ -519,6 +519,7 @@ export const compileEmotionScriptToTtsInput = (
           }
         : {}),
     });
+    activeCues = [];
   };
 
   const regex = new RegExp(BRACKET_TAG_RE.source, 'g');
@@ -595,6 +596,27 @@ export const compileEmotionScriptToTtsInput = (
   }
   flushBuffer();
 
+  // Preserve trailing pure style/cadence cues (e.g., "[relaxed] [ending]" at the very end of a script)
+  if (activeCues.length > 0 && blocks.length > 0) {
+    const trailingExpanded = activeCues
+      .map((cue) => STYLE_PROSODY_MAP.get(cue) || inferPitchProsody(cue))
+      .join(' ')
+      .trim();
+    if (trailingExpanded) {
+      const lastBlock = blocks[blocks.length - 1];
+      const existingStyle = lastBlock.annotations?.[0]?.style || '';
+      const combinedStyle = existingStyle
+        ? `${existingStyle} Ending/trailing cadence: ${trailingExpanded}`
+        : `${PITCH_INTENSITY_DIRECTIVE[pitchExpression]} ${trailingExpanded}`.trim();
+      lastBlock.annotations = [
+        {
+          type: 'speech_metadata',
+          style: combinedStyle,
+        },
+      ];
+    }
+  }
+
   if (blocks.length === 0) {
     const stripped = stripBracketTags(raw);
     if (stripped) {
@@ -617,13 +639,27 @@ export const compileEmotionScriptToTtsInput = (
     }
   }
 
-  // Merge adjacent blocks if a trailing burst-only chunk got separated (unless it carries distinct dual emotion)
+  // Merge adjacent blocks if a trailing burst-only chunk got separated while preserving its style/pitch metadata
   const merged = [];
   for (const blk of blocks) {
     const onlyInlineTags = blk.text.replace(/<[^>]+>/g, '').trim().length === 0;
     if (onlyInlineTags && merged.length > 0) {
-      merged[merged.length - 1].text = `${merged[merged.length - 1].text} ${blk.text}`.trim();
-      // Preserve pitch style from dual bursts (e.g. [relaxed] [ending] after CTA) cleanly without overriding spoken words
+      const prev = merged[merged.length - 1];
+      prev.text = `${prev.text} ${blk.text}`.trim();
+      const incomingStyle = blk.annotations?.[0]?.style;
+      if (incomingStyle) {
+        const existingStyle = prev.annotations?.[0]?.style || '';
+        if (!existingStyle) {
+          prev.annotations = [{ type: 'speech_metadata', style: incomingStyle }];
+        } else if (!existingStyle.includes(incomingStyle)) {
+          prev.annotations = [
+            {
+              type: 'speech_metadata',
+              style: `${existingStyle} ${incomingStyle}`.trim(),
+            },
+          ];
+        }
+      }
       continue;
     }
     merged.push(blk);

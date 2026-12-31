@@ -314,49 +314,143 @@ export const validateApiKey = async (
   }
 };
 
+/**
+ * Unified retry/rotation helper for intelligence & utility Gemini calls.
+ * Rotates across all healthy keys in a KeyPoolController on 429/503/401/403
+ * and falls back across models when unsupported.
+ */
+export const withKeyPoolRetry = async <T>(
+  options: {
+    keyOrProvider: KeyProvider;
+    fallbackModels: string[];
+    signal?: AbortSignal;
+    defaultErrorMessage: string;
+  },
+  executor: (activeModel: string, key: string) => Promise<T>
+): Promise<T> => {
+  const { keyOrProvider, signal, defaultErrorMessage } = options;
+  throwIfAborted(signal);
+
+  const pool = isKeyPoolController(keyOrProvider) ? keyOrProvider : null;
+  const poolSize = pool ? Math.max(1, pool.getPoolSize()) : 1;
+  const fallbackChain = Array.from(new Set(options.fallbackModels.filter(Boolean)));
+  const chain = fallbackChain.length > 0 ? fallbackChain : [DEFAULT_INTELLIGENCE_MODEL];
+
+  let modelIndex = 0;
+  let lastError: any;
+  const triedKeysPerModel = new Map<string, Set<string>>();
+  const maxAttempts = Math.max(poolSize * chain.length + 1, 2);
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    throwIfAborted(signal);
+    const activeModel = chain[modelIndex] || DEFAULT_INTELLIGENCE_MODEL;
+    const key = resolveKey(keyOrProvider, attempt > 0, activeModel);
+    const tried = triedKeysPerModel.get(activeModel) || new Set<string>();
+    if (key) {
+      tried.add(key);
+      triedKeysPerModel.set(activeModel, tried);
+    }
+
+    try {
+      const result = await executor(activeModel, key);
+      if (key) pool?.reportSuccess?.(key, activeModel);
+      return result;
+    } catch (err: any) {
+      if (signal?.aborted || err?.message === "Generation cancelled.") {
+        throw new Error("Generation cancelled.");
+      }
+      lastError = err;
+      const msg = String(err?.message || "");
+      const status = err?.status;
+
+      if (isModelUnsupportedError(err) && modelIndex < chain.length - 1) {
+        modelIndex++;
+        continue;
+      }
+
+      const invalidKey = isInvalidKeyError(status, msg);
+      const rateLimited =
+        status === 429 || status === 503 || msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
+
+      if ((invalidKey || rateLimited) && key) {
+        pool?.reportError?.(
+          key,
+          {
+            status,
+            message: msg,
+            retryAfterMs: parseRetryAfterMs(msg),
+            isDailyQuota: isDailyQuotaError(msg),
+            isInvalidKey: invalidKey,
+          },
+          activeModel
+        );
+
+        if (pool && poolSize > 1 && tried.size < poolSize) {
+          const nextKey = resolveKey(keyOrProvider, true, activeModel);
+          if (nextKey && !tried.has(nextKey)) {
+            continue;
+          }
+        }
+        if (modelIndex < chain.length - 1) {
+          modelIndex++;
+          continue;
+        }
+      }
+
+      throw err;
+    }
+  }
+
+  throw new Error(lastError?.message || defaultErrorMessage);
+};
+
 export const listAvailableGoogleModels = async (
-  apiKey: string,
+  apiKeyOrProvider: KeyProvider,
   signal?: AbortSignal
 ): Promise<DiscoveredGoogleModel[]> => {
-  throwIfAborted(signal);
-  const res = await postApiJson<{ models: DiscoveredGoogleModel[] }>(
-    "/api/gemini/models",
-    {},
-    apiKey,
-    signal
+  return withKeyPoolRetry(
+    {
+      keyOrProvider: apiKeyOrProvider,
+      fallbackModels: [DEFAULT_INTELLIGENCE_MODEL],
+      signal,
+      defaultErrorMessage: "Failed to scan Google models.",
+    },
+    async (_activeModel, key) => {
+      const res = await postApiJson<{ models: DiscoveredGoogleModel[] }>(
+        "/api/gemini/models",
+        {},
+        key,
+        signal
+      );
+      return res.models || [];
+    }
   );
-  return res.models || [];
 };
 
 export const detectSpeakers = async (
   text: string,
-  apiKey: string,
+  apiKeyOrProvider: KeyProvider,
   signal?: AbortSignal,
   modelName: string = DEFAULT_INTELLIGENCE_MODEL
 ): Promise<SpeakerSegment[]> => {
-  throwIfAborted(signal);
   const targetModel = (modelName || DEFAULT_INTELLIGENCE_MODEL).trim();
-
-  try {
-    const res = await postApiJson<{ segments: SpeakerSegment[] }>(
-      "/api/gemini/detect-speakers",
-      { text, model: targetModel },
-      apiKey,
-      signal
-    );
-    return res.segments || [];
-  } catch (err: any) {
-    if (isModelUnsupportedError(err) && targetModel !== DEFAULT_INTELLIGENCE_MODEL) {
-      const fallbackRes = await postApiJson<{ segments: SpeakerSegment[] }>(
+  return withKeyPoolRetry(
+    {
+      keyOrProvider: apiKeyOrProvider,
+      fallbackModels: [targetModel, DEFAULT_INTELLIGENCE_MODEL],
+      signal,
+      defaultErrorMessage: "Failed to detect speakers.",
+    },
+    async (activeModel, key) => {
+      const res = await postApiJson<{ segments: SpeakerSegment[] }>(
         "/api/gemini/detect-speakers",
-        { text, model: DEFAULT_INTELLIGENCE_MODEL },
-        apiKey,
+        { text, model: activeModel },
+        key,
         signal
       );
-      return fallbackRes.segments || [];
+      return res.segments || [];
     }
-    throw err;
-  }
+  );
 };
 
 export type EmotionIntensity = "subtle" | "balanced" | "expressive";
@@ -384,23 +478,16 @@ export const directScriptEmotions = async (
   keyOrProvider: KeyProvider,
   signal?: AbortSignal
 ): Promise<DirectEmotionsResult> => {
-  throwIfAborted(signal);
-  const pool = isKeyPoolController(keyOrProvider) ? keyOrProvider : null;
-  const poolSize = pool ? Math.max(1, pool.getPoolSize()) : 1;
   const primaryModel = (params.model || DEFAULT_INTELLIGENCE_MODEL).trim();
-  const fallbackChain = Array.from(new Set([primaryModel, DEFAULT_INTELLIGENCE_MODEL]));
-
-  let modelIndex = 0;
-  let lastError: any;
-  const maxAttempts = Math.max(poolSize * fallbackChain.length, 2);
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    throwIfAborted(signal);
-    const activeModel = fallbackChain[modelIndex] || DEFAULT_INTELLIGENCE_MODEL;
-    const key = resolveKey(keyOrProvider, false, activeModel);
-
-    try {
-      const res = await postApiJson<DirectEmotionsResult>(
+  return withKeyPoolRetry(
+    {
+      keyOrProvider,
+      fallbackModels: [primaryModel, DEFAULT_INTELLIGENCE_MODEL],
+      signal,
+      defaultErrorMessage: "Failed to insert emotion tags.",
+    },
+    async (activeModel, key) => {
+      return postApiJson<DirectEmotionsResult>(
         "/api/gemini/direct-emotions",
         {
           text: params.text,
@@ -415,55 +502,8 @@ export const directScriptEmotions = async (
         key,
         signal
       );
-      pool?.reportSuccess?.(key, activeModel);
-      return res;
-    } catch (err: any) {
-      if (signal?.aborted || err?.message === "Generation cancelled.") {
-        throw new Error("Generation cancelled.");
-      }
-      lastError = err;
-      const msg = String(err?.message || "");
-      const status = err?.status;
-
-      if (isModelUnsupportedError(err) && modelIndex < fallbackChain.length - 1) {
-        modelIndex++;
-        continue;
-      }
-
-      const invalidKey = isInvalidKeyError(status, msg);
-      const rateLimited =
-        status === 429 || status === 503 || msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
-
-      if ((invalidKey || rateLimited) && key) {
-        pool?.reportError?.(
-          key,
-          {
-            status,
-            message: msg,
-            retryAfterMs: parseRetryAfterMs(msg),
-            isDailyQuota: isDailyQuotaError(msg),
-            isInvalidKey: invalidKey,
-          },
-          activeModel
-        );
-
-        if (pool && poolSize > 1) {
-          const nextKey = resolveKey(keyOrProvider, true, activeModel);
-          if (nextKey && nextKey !== key) {
-            continue;
-          }
-        }
-        if (modelIndex < fallbackChain.length - 1) {
-          modelIndex++;
-          continue;
-        }
-      }
-
-      throw err;
     }
-  }
-
-  throw new Error(lastError?.message || "Failed to insert emotion tags.");
+  );
 };
 
 export type ScriptOptimizeTagMode = "six-tag" | "flexible";
@@ -530,23 +570,16 @@ export const optimizeScriptText = async (
   keyOrProvider: KeyProvider,
   signal?: AbortSignal
 ): Promise<ScriptOptimizationResult> => {
-  throwIfAborted(signal);
-  const pool = isKeyPoolController(keyOrProvider) ? keyOrProvider : null;
-  const poolSize = pool ? Math.max(1, pool.getPoolSize()) : 1;
   const primaryModel = (params.model || DEFAULT_INTELLIGENCE_MODEL).trim();
-  const fallbackChain = Array.from(new Set([primaryModel, DEFAULT_INTELLIGENCE_MODEL]));
-
-  let modelIndex = 0;
-  let lastError: any;
-  const maxAttempts = Math.max(poolSize * fallbackChain.length, 2);
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    throwIfAborted(signal);
-    const activeModel = fallbackChain[modelIndex] || DEFAULT_INTELLIGENCE_MODEL;
-    const key = resolveKey(keyOrProvider, false, activeModel);
-
-    try {
-      const res = await postApiJson<ScriptOptimizationResult>(
+  return withKeyPoolRetry(
+    {
+      keyOrProvider,
+      fallbackModels: [primaryModel, DEFAULT_INTELLIGENCE_MODEL],
+      signal,
+      defaultErrorMessage: "Failed to optimize script.",
+    },
+    async (activeModel, key) => {
+      return postApiJson<ScriptOptimizationResult>(
         "/api/gemini/optimize-script",
         {
           text: params.text,
@@ -560,60 +593,13 @@ export const optimizeScriptText = async (
         key,
         signal
       );
-      pool?.reportSuccess?.(key, activeModel);
-      return res;
-    } catch (err: any) {
-      if (signal?.aborted || err?.message === "Generation cancelled.") {
-        throw new Error("Generation cancelled.");
-      }
-      lastError = err;
-      const msg = String(err?.message || "");
-      const status = err?.status;
-
-      if (isModelUnsupportedError(err) && modelIndex < fallbackChain.length - 1) {
-        modelIndex++;
-        continue;
-      }
-
-      const invalidKey = isInvalidKeyError(status, msg);
-      const rateLimited =
-        status === 429 || status === 503 || msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
-
-      if ((invalidKey || rateLimited) && key) {
-        pool?.reportError?.(
-          key,
-          {
-            status,
-            message: msg,
-            retryAfterMs: parseRetryAfterMs(msg),
-            isDailyQuota: isDailyQuotaError(msg),
-            isInvalidKey: invalidKey,
-          },
-          activeModel
-        );
-
-        if (pool && poolSize > 1) {
-          const nextKey = resolveKey(keyOrProvider, true, activeModel);
-          if (nextKey && nextKey !== key) {
-            continue;
-          }
-        }
-        if (modelIndex < fallbackChain.length - 1) {
-          modelIndex++;
-          continue;
-        }
-      }
-
-      throw err;
     }
-  }
-
-  throw new Error(lastError?.message || "Failed to optimize script.");
+  );
 };
 
 export const extractTextFromImage = async (
   file: File,
-  apiKeyOrProvider: string | ((peek?: boolean) => string),
+  apiKeyOrProvider: KeyProvider,
   signal?: AbortSignal,
   modelName: string = DEFAULT_INTELLIGENCE_MODEL
 ): Promise<string> => {
@@ -621,30 +607,26 @@ export const extractTextFromImage = async (
   const base64Data = await fileToBase64(file);
   throwIfAborted(signal);
 
-  const key = resolveKey(apiKeyOrProvider, false);
   const targetModel = (modelName || DEFAULT_INTELLIGENCE_MODEL).trim();
   const mimeType = file.type || "image/png";
 
-  try {
-    const res = await postApiJson<{ text: string }>(
-      "/api/gemini/ocr",
-      { base64Data, mimeType, model: targetModel },
-      key,
-      signal
-    );
-    return res.text;
-  } catch (err: any) {
-    if (isModelUnsupportedError(err) && targetModel !== DEFAULT_INTELLIGENCE_MODEL) {
-      const fallbackRes = await postApiJson<{ text: string }>(
+  return withKeyPoolRetry(
+    {
+      keyOrProvider: apiKeyOrProvider,
+      fallbackModels: [targetModel, DEFAULT_INTELLIGENCE_MODEL],
+      signal,
+      defaultErrorMessage: "Failed to extract text from image.",
+    },
+    async (activeModel, key) => {
+      const res = await postApiJson<{ text: string }>(
         "/api/gemini/ocr",
-        { base64Data, mimeType, model: DEFAULT_INTELLIGENCE_MODEL },
+        { base64Data, mimeType, model: activeModel },
         key,
         signal
       );
-      return fallbackRes.text;
+      return res.text;
     }
-    throw err;
-  }
+  );
 };
 
 const DEFAULT_STYLE =

@@ -1,5 +1,26 @@
+import { IPA_REGEX_SOURCE, isIpaToken } from '../utils/ipaUtils';
+
 export const WORKER_CODE = `
 /* eslint-disable no-restricted-globals */
+
+const IPA_REGEX_SOURCE = ${JSON.stringify(IPA_REGEX_SOURCE)};
+const isIpaToken = ${isIpaToken.toString()};
+
+const findStraddledIpaStart = (text, splitIndex) => {
+  const re = new RegExp(IPA_REGEX_SOURCE, 'g');
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const prefixLen = (m[1] || '').length;
+    const inner = m[2] || '';
+    if (!isIpaToken(inner)) continue;
+    const start = m.index + prefixLen;
+    const end = m.index + m[0].length;
+    if (start < splitIndex && splitIndex < end && start > 0) {
+      return start;
+    }
+  }
+  return -1;
+};
 
 const writeString = (view, offset, str) => {
   for (let i = 0; i < str.length; i++) {
@@ -118,14 +139,10 @@ function splitTextIdeally(text, maxLength) {
       splitIndex = lastOpenBracket;
     }
 
-    // Never split inside an inline /IPA/ span (odd number of slashes not belonging to "://")
-    const prefixForIpa = currentText.slice(0, splitIndex);
-    const slashMatches = prefixForIpa.match(/(?<!:)\//g);
-    if (slashMatches && slashMatches.length % 2 === 1) {
-      const lastSlash = prefixForIpa.lastIndexOf('/');
-      if (lastSlash > 0) {
-        splitIndex = lastSlash;
-      }
+    // Never split inside a real inline /IPA/ span (ignores ratios like 24/7, and/or, URLs)
+    const ipaStart = findStraddledIpaStart(currentText, splitIndex);
+    if (ipaStart > 0) {
+      splitIndex = ipaStart;
     }
 
     const piece = currentText.substring(0, splitIndex).trim();

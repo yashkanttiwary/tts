@@ -1,4 +1,5 @@
 import React from 'react';
+import { Globe } from 'lucide-react';
 
 interface LanguageSelectorProps {
   selectedLanguage: string;
@@ -19,12 +20,17 @@ const LanguageSelector: React.FC<LanguageSelectorProps> = ({
 
   return (
     <div className="space-y-2.5">
-      <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 font-mono">
-        Language &amp; Accent
-      </span>
+      <div className="flex items-center gap-2">
+        <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
+          <Globe className="w-3.5 h-3.5" />
+        </div>
+        <h2 className="text-sm font-semibold text-[var(--studio-ink)]">
+          Language &amp; Accent
+        </h2>
+      </div>
 
       <div
-        className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#080B12] border border-slate-200 dark:border-slate-800"
+        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
         role="radiogroup"
         aria-label="Speech language"
       >
@@ -38,22 +44,16 @@ const LanguageSelector: React.FC<LanguageSelectorProps> = ({
               aria-checked={isSelected}
               onClick={() => onSelect(opt.id)}
               disabled={disabled}
-              className={`px-2 py-2 min-h-[44px] rounded-lg transition-all text-left flex flex-col justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              className={`px-1.5 py-2 min-h-[46px] rounded-lg transition-all text-center flex flex-col items-center justify-center active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
                 isSelected
-                  ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-sm ring-1 ring-blue-600/30 dark:ring-cyan-400/50'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  ? 'bg-[var(--studio-btn)] border border-[var(--studio-rule)] shadow-xs text-[var(--studio-accent-text)]'
+                  : 'border border-transparent text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-bold truncate">{opt.label}</span>
-                {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-cyan-400 shrink-0"
-                  />
-                )}
-              </div>
-              <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate mt-0.5">
+              <span className="text-xs font-semibold truncate w-full">
+                {opt.label}
+              </span>
+              <span className="text-[11px] text-[var(--studio-ink-muted)] truncate w-full">
                 {opt.sub}
               </span>
             </button>
