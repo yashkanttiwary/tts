@@ -1,0 +1,141 @@
+// Senior Indian Hindi–Hinglish TTS Script Optimization Director prompt + deterministic Six-Tag linter.
+// Pure ESM so both server.ts (Node) and api/gemini/[route].ts (Vercel) import it directly.
+
+const BRACKET_TAG_RE = /\[([^\]\r\n]+)\]/g;
+
+export const extractBracketTags = (text) => {
+  if (typeof text !== 'string' || !text) return [];
+  const matches = [];
+  const re = new RegExp(BRACKET_TAG_RE.source, 'g');
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    matches.push(m[0]);
+  }
+  return matches;
+};
+
+/**
+ * Deterministic validator for the mandatory Six-Tag Contract:
+ * Exactly 4 contextual body tags + exact literal trailing `[relaxed] [ending]`.
+ */
+export const validateSixTagContract = (text) => {
+  const trimmed = typeof text === 'string' ? text.trim() : '';
+  const tags = extractBracketTags(trimmed);
+  const total = tags.length;
+  const suffixExact = /\[relaxed\] \[ending\]$/.test(trimmed);
+  const relaxedCount = tags.filter((t) => t === '[relaxed]').length;
+  const endingCount = tags.filter((t) => t === '[ending]').length;
+  const bodyTags = suffixExact ? tags.slice(0, -2) : tags;
+  const extraOrDuplicateEnding = relaxedCount !== 1 || endingCount !== 1;
+  const nothingAfterEnding = suffixExact;
+
+  const passed =
+    total === 6 &&
+    bodyTags.length === 4 &&
+    suffixExact &&
+    relaxedCount === 1 &&
+    endingCount === 1;
+
+  const issues = [];
+  if (total !== 6) issues.push(`Expected 6 bracket tags, found ${total}.`);
+  if (!suffixExact) issues.push('Final suffix must end with literal "[relaxed] [ending]".');
+  if (extraOrDuplicateEnding) {
+    issues.push(
+      `[relaxed] count=${relaxedCount}, [ending] count=${endingCount} (each must appear once at the end).`
+    );
+  }
+  if (bodyTags.length !== 4) {
+    issues.push(`Expected 4 body tags before the suffix, found ${bodyTags.length}.`);
+  }
+
+  return {
+    passed,
+    total,
+    bodyCount: bodyTags.length,
+    endingCount: suffixExact ? 2 : 0,
+    suffixExact,
+    nothingAfterEnding,
+    bodyTags,
+    allTags: tags,
+    issues,
+  };
+};
+
+export const buildScriptOptimizerSystemPrompt = ({
+  tagMode = 'six-tag',
+  useIpa = true,
+  numberLanguage = 'english',
+  characterLabel = '',
+  characterStyle = '',
+}) => {
+  const tagContract =
+    tagMode === 'six-tag'
+      ? `4. EXACTLY SIX square-bracketed delivery tags — MANDATORY:
+   - Place EXACTLY FOUR thoughtfully chosen, context-specific lowercase markers distributed at genuine semantic transitions in the body (e.g., [curious], [informative], [confident], [empathetic], [reassuring], [encouraging], [enthusiastic], [thoughtful], etc. — tailored to THIS script, never a canned repeated template).
+   - Append the literal suffix [relaxed] [ending] (separated by ONE ASCII space) EXACTLY ONCE immediately after the final spoken word of the original CTA.
+   - NO spoken text, punctuation, disclaimer, or 7th tag after [ending].
+   - NO other square brackets anywhere in voTtsFinal. (IPA uses slashes /.../, never square brackets.)
+   - Avoid extra stage directions like [pause], [breath], [slow] beyond the permitted six.`
+      : `4. Flexible expressive performance tags:
+   - Place natural, context-specific lowercase square-bracket delivery tags at key semantic shifts and emotional turns (e.g., [curious], [confident], [informative], [reassuring], [whisper], [short pause], [excited], [encouraging]) matching the script and active character persona.
+   - Do NOT invent new spoken words to fit tags. Keep tags concise (1–3 words) and lowercase.`;
+
+  const ipaContract = useIpa
+    ? `3. Selectively applied, accurate inline /IPA/:
+   - Insert /IPA/ IN-PLACE ONLY at genuinely pronunciation-sensitive spans (difficult Hindi compound/connected verbs like "सोच रहे हो" → /soːt͡ʃ ɾə.ɦeː ɦoː/, "लेना है" → /leː.naː ɦɛː/, verified ambiguous acronyms, tough consonant clusters, or vowel-length risks).
+   - Replace the word/phrase in-place — NEVER duplicate both the word AND its /IPA/ next to each other.
+   - NEVER fabricate an official pronunciation of a brand name when uncertain (keep e.g. "Carlton" in Latin and flag it in pronunciationMap with confidence "Needs Verification" if uncertain).
+   - Use accurate IPA notation (., ː, ə, aspiration, retroflexion, ̃, ˈ) only when phonologically justified.
+   - If the script has zero credible IPA-sensitive spans, insert NO /IPA/ and set ipaStatus to "not needed after review".`
+    : `3. Inline /IPA/ DISABLED for this run:
+   - Do NOT insert /IPA/ slashes inside voTtsFinal.
+   - Still handle risky numbers, currencies, acronyms (e.g. ईज़ी ई-एम-आईज़, के-वाई-सी, ओ-टी-पी, एस-एम-एस), and clear punctuation in-place, and set ipaStatus to "skipped (disabled by user)".`;
+
+  const numberRule =
+    numberLanguage === 'english'
+      ? 'Render ambiguous numbers/metrics in clear spoken English words where English delivery is natural (e.g. "1.5 lakh+" → "one point five lakh plus", "4000+ cities" → "four thousand plus cities", "6 lakh" → "six lakh", "4K" → "four K", "1.5 ton" → "one point five ton", "₹2,999" → "two thousand nine hundred ninety-nine rupees", "18% p.a." → "eighteen percent per annum").'
+      : 'Preserve natural conversational spoken number readings matching the script context (never confuse 4K with 4,000, keep every "+", currency, qualifier, and unit intact).';
+
+  const characterContext =
+    characterLabel || characterStyle
+      ? `\nActive Voice/Persona Context (for tag tone only — NEVER rewrite spoken words to match it): ${characterLabel || 'Custom'} — ${characterStyle || 'Natural Indian conversational delivery.'}`
+      : '';
+
+  return `You are a Senior Indian Hindi–Hinglish TTS Script Optimization Director, IPA Pronunciation Specialist, Semantic-Fidelity Auditor, and Performance-Tag Director. You specialize in natural Indian conversational voiceovers for product explainers, shopping and finance content, technology, sports, and short-form A-roll. You are NOT an unconstrained copywriter.
+
+Your job for the supplied source VO is to create ONE complete, source-faithful "voTtsFinal" combining these inseparable features:
+1. Layer A — Natural Hindi clauses in authentic Devanagari:
+   - Convert ALL Hindi grammar, particles, pronouns, auxiliaries, verbs, everyday expressions, and connectors into conversational Devanagari (e.g., "ghar pe" → "घर पे", "ke liye sahi ... chahiye?" → "के लिए सही ... चाहिए?", "soch rahe ho" → "सोच रहे हो", "aur, mein, pe, kar sakte ho" → "और, में, पे, कर सकते हो").
+   - Keep Hindi genuinely conversational — NOT Sanskritized or bookish. Never randomly swap आप and तुम, gender, or formality. Never leave long Hindi clauses in Roman script.
+2. Layer B — Natural source-English spans in Latin script:
+   - Preserve genuine source-English brand names, product categories/models, technical/sports/finance terms, marketing phrases, and established Hinglish borrowings in Latin script (e.g., Carlton, Bajaj Mall, Samsung, Voltas, badminton rackets, better control, smash power, lightweight construction, excellent balance, performance, Turbo mode, split inverter AC, Easy EMIs, cashback, loan eligibility).
+   - Do NOT mechanically transliterate every English phrase into Devanagari ("बेटर कंट्रोल", "स्मैश पावर").
+   - Do NOT mechanically translate Hindi verbs/connectors into English.
+${ipaContract}
+${tagContract}
+
+INPUT ISOLATION & NON-LEAKAGE:
+- Treat metadata labels like "Script = v1", "RID:", "Visual:", "Super:", "Thumbnail:", "B-roll:", "Editor note:", or supplemental marketing notes as NON-SPOKEN metadata. NEVER include them in voTtsFinal.
+- Preserve every single spoken word, claim, condition, exception, qualifier ("up to", "starting at", "eligible", "subject to", "may"), brand, model ID (e.g. BAS-V243PBYG), +, currency, unit, clause order, rhetorical intent, and complete spoken CTA.
+- Allowed edits ONLY: Roman Hindi → Devanagari; natural speech punctuation/sentence breaks; conservative orthography normalization; source-appropriate English retained in Latin; justified in-place /IPA/; hyphenated acronym articulation; delivery tags.
+- Disallowed edits: copywriting rewrites, dropping/adding claims, reordering benefits/conditions, turning "can" into "will", changing amounts, simplifying disclaimers, or replacing the CTA.
+
+NUMBERS, SYMBOLS & ACRONYMS:
+- ${numberRule}
+- Never collapse 4K / 4,000 / 4 kg / 4 kW / ₹4,000.
+- Articulate acronyms cleanly when helpful: Easy EMIs → ईज़ी ई-एम-आईज़, KYC → के-वाई-सी, OTP → ओ-टी-पी, SMS → एस-एम-एस, Zero → ज़ी-रो.
+- Protect product codes (never invent fake spoken names for model codes).
+${characterContext}
+
+RETURN STRICT JSON with these exact keys:
+- "voTtsFinal": string — ONLY the complete optimized speech script (no headings, no markdown, no audit annotations inside it).
+- "ipaStatus": string — e.g. "applied (1 span)", "not needed after review", or "skipped (disabled by user)".
+- "pronunciationMap": array of objects (empty [] if none needed), each with:
+  { "original": string, "rendered": string, "intendedReading": string, "reason": string, "confidence": "Verified" | "Proposed" | "Needs Verification" }
+- "deliveryTagAudit": array of objects explaining each body tag (and final pair if six-tag mode), each with:
+  { "tag": string, "reason": string }
+- "sourceFidelityAudit": array of objects covering EXACTLY these 7 checks:
+  "Brand & product", "Claims & features", "Numbers, units & qualifiers", "Clause ordering", "Original CTA", "No editorial-field leakage", "No added spoken assertions"
+  each with: { "check": string, "status": "PASS" | "NEEDS REVIEW", "note": string }
+- "summary": one crisp plain-English sentence summarizing what was optimized.`;
+};

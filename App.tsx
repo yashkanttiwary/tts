@@ -29,13 +29,24 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { VoiceOption, PresetOption, TTSStatus, ScriptHistoryItem, SegmentSummary } from './types';
+import {
+  VoiceOption,
+  PresetOption,
+  TTSStatus,
+  ScriptHistoryItem,
+  SegmentSummary,
+  PitchExpressionLevel,
+} from './types';
 import { VOICE_STYLE_CATEGORIES, VOICE_STYLE_PRESETS } from './data/voiceStyles';
 import {
   generateSpeechFromText,
   detectSpeakers,
   directScriptEmotions,
+  optimizeScriptText,
   EmotionIntensity,
+  ScriptNumberLanguage,
+  ScriptOptimizeTagMode,
+  ScriptOptimizationResult,
   SpeakerSegment,
   DEFAULT_TTS_MODEL,
   DEFAULT_INTELLIGENCE_MODEL,
@@ -52,6 +63,7 @@ import VoiceSelector from './components/VoiceSelector';
 import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
 import EmotionToolbar, { CustomEmotionTag } from './components/EmotionToolbar';
 import EmotionTagViewer from './components/EmotionTagViewer';
+import ScriptOptimizerPanel from './components/ScriptOptimizerPanel';
 import LanguageSelector from './components/LanguageSelector';
 import ApiKeyModal from './components/ApiKeyModal';
 import SettingsModal from './components/SettingsModal';
@@ -86,6 +98,7 @@ const STORAGE_KEYS = {
   ALLOW_MODEL_FALLBACK: 'gemini_voice_studio_model_fallback',
   USER_PROMPTS: 'gemini_voice_studio_user_prompts',
   CUSTOM_TAGS: 'gemini_voice_studio_custom_tags',
+  PITCH_EXPRESSION: 'gemini_voice_studio_pitch_expression',
 };
 
 const VOICES: VoiceOption[] = [
@@ -350,12 +363,28 @@ export default function App() {
   const [speakersStaleNotice, setSpeakersStaleNotice] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
 
-  // Emotion Direction State
+  // Emotion Direction & Pitch State
   const [emotionIntensity, setEmotionIntensity] = useState<EmotionIntensity>('balanced');
+  const [pitchExpression, setPitchExpression] = useState<PitchExpressionLevel>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.PITCH_EXPRESSION) as PitchExpressionLevel | null;
+      if (saved && ['natural', 'expressive', 'dramatic'].includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 'expressive';
+  });
   const [isTaggingEmotions, setIsTaggingEmotions] = useState(false);
   const [isTagView, setIsTagView] = useState(false);
   const [directorNote, setDirectorNote] = useState('');
   const [preEmotionDraft, setPreEmotionDraft] = useState<string | null>(null);
+
+  // Script Optimization Director State
+  const [isOptimizingScript, setIsOptimizingScript] = useState(false);
+  const [optimizeTagMode, setOptimizeTagMode] = useState<ScriptOptimizeTagMode>('six-tag');
+  const [optimizeUseIpa, setOptimizeUseIpa] = useState(true);
+  const [optimizeNumberLanguage, setOptimizeNumberLanguage] = useState<ScriptNumberLanguage>('english');
+  const [optimizationResult, setOptimizationResult] = useState<ScriptOptimizationResult | null>(null);
   const [customEmotionTags, setCustomEmotionTags] = useState<CustomEmotionTag[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_TAGS);
@@ -523,6 +552,14 @@ export default function App() {
       // ignore
     }
   }, [customEmotionTags]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PITCH_EXPRESSION, pitchExpression);
+    } catch {
+      // ignore
+    }
+  }, [pitchExpression]);
 
   useEffect(() => {
     try {
@@ -880,6 +917,60 @@ export default function App() {
       setError(err?.message || 'Failed to add emotion tags.');
     } finally {
       setIsTaggingEmotions(false);
+    }
+  };
+
+  const handleOptimizeScript = async () => {
+    const currentText = (editorRef.current?.innerText ?? text).trim();
+    if (!currentText) {
+      setError('Enter or import a script first before optimizing.');
+      return;
+    }
+
+    if (apiKeysRef.current.length === 0 && !hasServerKey) {
+      setError('Connect a Google Gemini API key to optimize scripts.');
+      setIsApiModalOpen(true);
+      return;
+    }
+
+    setIsOptimizingScript(true);
+    setError('');
+    setDirectorNote('');
+
+    try {
+      const poolController = createKeyPoolController(intelligenceModel);
+      const result = await optimizeScriptText(
+        {
+          text: currentText,
+          tagMode: optimizeTagMode,
+          useIpa: optimizeUseIpa,
+          numberLanguage: optimizeNumberLanguage,
+          characterLabel: activeCharacterLabel,
+          characterStyle: instruction.trim(),
+          model: intelligenceModel,
+        },
+        poolController
+      );
+
+      setOptimizationResult(result);
+      setPreEmotionDraft(null);
+      setUndoDraft(null);
+      updateEditorText(result.voTtsFinal, false);
+      setIsTagView(countEmotionTags(result.voTtsFinal) > 0);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to optimize script.');
+    } finally {
+      setIsOptimizingScript(false);
+    }
+  };
+
+  const handleRestoreOptimizedOriginal = () => {
+    if (!optimizationResult) return;
+    const original = optimizationResult.voOriginal;
+    updateEditorText(original, false);
+    setOptimizationResult(null);
+    if (countEmotionTags(original) === 0) {
+      setIsTagView(false);
     }
   };
 
@@ -1708,6 +1799,8 @@ export default function App() {
             previousContext,
             model: ttsModel,
             allowFallback: allowModelFallback,
+            pitchExpression,
+            pronunciationHints: optimizationResult?.pronunciationMap || [],
           },
           keyPoolController,
           (statusMsg) => {
@@ -2244,8 +2337,27 @@ export default function App() {
                   onDismissNote={() => setDirectorNote('')}
                   onUndoDirector={preEmotionDraft !== null ? handleUndoDirector : undefined}
                   activeCharacterLabel={activeCharacterLabel}
+                  onOptimizeScript={handleOptimizeScript}
+                  isOptimizing={isOptimizingScript}
+                  optimizeTagMode={optimizeTagMode}
+                  onOptimizeTagModeChange={setOptimizeTagMode}
+                  optimizeUseIpa={optimizeUseIpa}
+                  onOptimizeUseIpaChange={setOptimizeUseIpa}
+                  optimizeNumberLanguage={optimizeNumberLanguage}
+                  onOptimizeNumberLanguageChange={setOptimizeNumberLanguage}
+                  pitchExpression={pitchExpression}
+                  onPitchExpressionChange={setPitchExpression}
                   disabled={isGenerating}
                 />
+
+                {/* Script Optimization Audit Panel (VO_ORIGINAL + 6-Tag + Pronunciation/IPA + Fidelity) */}
+                {optimizationResult && (
+                  <ScriptOptimizerPanel
+                    result={optimizationResult}
+                    onRestoreOriginal={handleRestoreOptimizedOriginal}
+                    onDismiss={() => setOptimizationResult(null)}
+                  />
+                )}
 
                 {/* Open Script Reading Sheet */}
                 <div className="flex-1 relative min-h-[260px] lg:min-h-[360px]">

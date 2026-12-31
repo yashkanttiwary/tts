@@ -5,6 +5,10 @@ import {
   countBracketTags,
   stripBracketTags,
 } from './emotionCompiler.mjs';
+import {
+  buildScriptOptimizerSystemPrompt,
+  validateSixTagContract,
+} from './scriptOptimizer.mjs';
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024; // 32 MB
 const DEFAULT_TTS_MODEL = 'gemini-3.8-flash-tts';
@@ -429,6 +433,212 @@ ${text}
       return;
     }
 
+    if (pathname === '/api/gemini/optimize-script') {
+      const voOriginal = typeof body?.text === 'string' ? body.text : '';
+      const tagMode = body?.tagMode === 'flexible' ? 'flexible' : 'six-tag';
+      const useIpa = body?.useIpa !== false;
+      const numberLanguage = body?.numberLanguage === 'natural' ? 'natural' : 'english';
+      const characterLabel = typeof body?.characterLabel === 'string' ? body.characterLabel.trim() : '';
+      const characterStyle = typeof body?.characterStyle === 'string' ? body.characterStyle.trim() : '';
+      const targetModel =
+        (typeof body?.model === 'string' && body.model.trim()) || DEFAULT_INTELLIGENCE_MODEL;
+
+      if (!voOriginal.trim()) {
+        sendJson(res, 400, { error: 'Source VO script is required for optimization.' });
+        return;
+      }
+
+      const systemPrompt = buildScriptOptimizerSystemPrompt({
+        tagMode,
+        useIpa,
+        numberLanguage,
+        characterLabel,
+        characterStyle,
+      });
+
+      const schema = {
+        type: 'object',
+        properties: {
+          voTtsFinal: { type: 'string' },
+          ipaStatus: { type: 'string' },
+          pronunciationMap: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                original: { type: 'string' },
+                rendered: { type: 'string' },
+                intendedReading: { type: 'string' },
+                reason: { type: 'string' },
+                confidence: { type: 'string' },
+              },
+              required: ['original', 'rendered', 'intendedReading', 'reason', 'confidence'],
+            },
+          },
+          deliveryTagAudit: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                tag: { type: 'string' },
+                reason: { type: 'string' },
+              },
+              required: ['tag', 'reason'],
+            },
+          },
+          sourceFidelityAudit: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                check: { type: 'string' },
+                status: { type: 'string' },
+                note: { type: 'string' },
+              },
+              required: ['check', 'status', 'note'],
+            },
+          },
+          summary: { type: 'string' },
+        },
+        required: [
+          'voTtsFinal',
+          'ipaStatus',
+          'pronunciationMap',
+          'deliveryTagAudit',
+          'sourceFidelityAudit',
+          'summary',
+        ],
+      };
+
+      const thinkingCfg = getFastThinkingConfig(targetModel);
+
+      const parseOptimizerJson = (rawJsonText) => {
+        try {
+          return JSON.parse(rawJsonText);
+        } catch {
+          const fenced = rawJsonText
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          return JSON.parse(fenced);
+        }
+      };
+
+      const runPass = async (userInput) => {
+        const interaction = await ai.interactions.create({
+          model: targetModel,
+          system_instruction: systemPrompt,
+          input: userInput,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema,
+          },
+          ...(thinkingCfg ? { generation_config: thinkingCfg } : {}),
+          store: false,
+        });
+        const rawJsonText = extractInteractionText(interaction);
+        if (!rawJsonText) {
+          throw Object.assign(new Error('No optimized script returned from Gemini.'), { status: 502 });
+        }
+        return parseOptimizerJson(rawJsonText);
+      };
+
+      let parsed = await runPass(`<VO_ORIGINAL>\n${voOriginal}\n</VO_ORIGINAL>`);
+      let voTtsFinal =
+        typeof parsed?.voTtsFinal === 'string'
+          ? parsed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim()
+          : '';
+
+      if (!voTtsFinal) {
+        sendJson(res, 502, { error: 'Gemini returned an empty optimized script. Try again.' });
+        return;
+      }
+
+      let sixTagLint = validateSixTagContract(voTtsFinal);
+
+      // Automatic self-correction pass if strict 6-tag contract missed count/suffix
+      if (tagMode === 'six-tag' && !sixTagLint.passed) {
+        try {
+          const fixPrompt = `<VO_ORIGINAL>
+${voOriginal}
+</VO_ORIGINAL>
+
+<PREVIOUS_CANDIDATE>
+${voTtsFinal}
+</PREVIOUS_CANDIDATE>
+
+Your previous candidate FAILED the mandatory Six-Tag Contract lint:
+${sixTagLint.issues.map((item) => `- ${item}`).join('\n')}
+
+Fix ONLY the delivery tag count/placement so voTtsFinal has:
+1. EXACTLY 4 contextual lowercase body tags at semantic transitions.
+2. Literal suffix "[relaxed] [ending]" ONCE after the final spoken word of the original CTA, with nothing after it.
+3. Total EXACTLY 6 square-bracket tags. Preserve Devanagari Hindi, Latin English, justified /IPA/, numbers, and every spoken word untouched.`;
+
+          const fixed = await runPass(fixPrompt);
+          const fixedFinal =
+            typeof fixed?.voTtsFinal === 'string'
+              ? fixed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim()
+              : '';
+          if (fixedFinal) {
+            const fixedLint = validateSixTagContract(fixedFinal);
+            if (fixedLint.passed || fixedLint.issues.length < sixTagLint.issues.length) {
+              parsed = fixed;
+              voTtsFinal = fixedFinal;
+              sixTagLint = fixedLint;
+            }
+          }
+        } catch {
+          // Return first pass with transparent lint result if retry fails
+        }
+      }
+
+      const pronunciationMap = Array.isArray(parsed?.pronunciationMap)
+        ? parsed.pronunciationMap.filter(
+            (item) => item && typeof item.original === 'string' && typeof item.rendered === 'string'
+          )
+        : [];
+      const deliveryTagAudit = Array.isArray(parsed?.deliveryTagAudit)
+        ? parsed.deliveryTagAudit.filter(
+            (item) => item && typeof item.tag === 'string' && typeof item.reason === 'string'
+          )
+        : [];
+      const sourceFidelityAudit = Array.isArray(parsed?.sourceFidelityAudit)
+        ? parsed.sourceFidelityAudit.filter(
+            (item) =>
+              item &&
+              typeof item.check === 'string' &&
+              typeof item.status === 'string' &&
+              typeof item.note === 'string'
+          )
+        : [];
+
+      sendJson(res, 200, {
+        voOriginal,
+        voTtsFinal,
+        tagMode,
+        ipaStatus:
+          typeof parsed?.ipaStatus === 'string' && parsed.ipaStatus.trim()
+            ? parsed.ipaStatus.trim()
+            : useIpa
+            ? 'not needed after review'
+            : 'skipped (disabled by user)',
+        pronunciationMap,
+        deliveryTagAudit,
+        sourceFidelityAudit,
+        sixTagValidation: sixTagLint,
+        audioReadiness: 'AUDIO_NOT_VERIFIED',
+        scriptStatus: 'SCRIPT_PREPARED',
+        summary:
+          typeof parsed?.summary === 'string' && parsed.summary.trim()
+            ? parsed.summary.trim()
+            : 'Hindi–Hinglish optimization complete.',
+        modelUsed: targetModel,
+      });
+      return;
+    }
+
     if (pathname === '/api/gemini/ocr') {
       const base64Data = typeof body?.base64Data === 'string' ? body.base64Data : '';
       const mimeType = typeof body?.mimeType === 'string' ? body.mimeType : 'image/png';
@@ -485,12 +695,22 @@ ${text}
       const language = typeof body?.language === 'string' ? body.language : 'en-US';
       const voice = typeof body?.voice === 'string' ? body.voice : 'Puck';
 
+      const pitchExpression = ['natural', 'expressive', 'dramatic'].includes(body?.pitchExpression)
+        ? body.pitchExpression
+        : 'expressive';
+      const pronunciationHints = Array.isArray(body?.pronunciationHints)
+        ? body.pronunciationHints
+        : [];
+
       if (!spokenText.trim()) {
         sendJson(res, 400, { error: 'Text to speak is required.' });
         return;
       }
 
-      const compiled = compileEmotionScriptToTtsInput(spokenText, styleInstruction);
+      const compiled = compileEmotionScriptToTtsInput(spokenText, styleInstruction, {
+        pitchExpression,
+        pronunciationHints,
+      });
       if (compiled.inputBlocks.length === 0) {
         sendJson(res, 400, { error: 'Text to speak is required.' });
         return;

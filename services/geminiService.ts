@@ -1,4 +1,10 @@
-import { DiscoveredGoogleModel, GenerationConfig, GoogleModelOption } from "../types";
+import {
+  DiscoveredGoogleModel,
+  GenerationConfig,
+  GoogleModelOption,
+  PitchExpressionLevel,
+  PronunciationHint,
+} from "../types";
 
 export interface SpeakerSegment {
   speaker: string;
@@ -460,6 +466,151 @@ export const directScriptEmotions = async (
   throw new Error(lastError?.message || "Failed to insert emotion tags.");
 };
 
+export type ScriptOptimizeTagMode = "six-tag" | "flexible";
+export type ScriptNumberLanguage = "english" | "natural";
+
+export interface ScriptOptimizationParams {
+  text: string;
+  tagMode?: ScriptOptimizeTagMode;
+  useIpa?: boolean;
+  numberLanguage?: ScriptNumberLanguage;
+  characterLabel?: string;
+  characterStyle?: string;
+  model?: string;
+}
+
+export interface PronunciationAuditItem extends PronunciationHint {
+  original: string;
+  rendered: string;
+  intendedReading: string;
+  reason: string;
+  confidence: string;
+}
+
+export interface DeliveryTagAuditItem {
+  tag: string;
+  reason: string;
+}
+
+export interface SourceFidelityAuditItem {
+  check: string;
+  status: string;
+  note: string;
+}
+
+export interface SixTagValidation {
+  passed: boolean;
+  total: number;
+  bodyCount: number;
+  endingCount: number;
+  suffixExact: boolean;
+  nothingAfterEnding: boolean;
+  bodyTags: string[];
+  allTags: string[];
+  issues: string[];
+}
+
+export interface ScriptOptimizationResult {
+  voOriginal: string;
+  voTtsFinal: string;
+  tagMode: ScriptOptimizeTagMode;
+  ipaStatus: string;
+  pronunciationMap: PronunciationAuditItem[];
+  deliveryTagAudit: DeliveryTagAuditItem[];
+  sourceFidelityAudit: SourceFidelityAuditItem[];
+  sixTagValidation: SixTagValidation;
+  audioReadiness: string;
+  scriptStatus: string;
+  summary: string;
+  modelUsed?: string;
+}
+
+export const optimizeScriptText = async (
+  params: ScriptOptimizationParams,
+  keyOrProvider: KeyProvider,
+  signal?: AbortSignal
+): Promise<ScriptOptimizationResult> => {
+  throwIfAborted(signal);
+  const pool = isKeyPoolController(keyOrProvider) ? keyOrProvider : null;
+  const poolSize = pool ? Math.max(1, pool.getPoolSize()) : 1;
+  const primaryModel = (params.model || DEFAULT_INTELLIGENCE_MODEL).trim();
+  const fallbackChain = Array.from(new Set([primaryModel, DEFAULT_INTELLIGENCE_MODEL]));
+
+  let modelIndex = 0;
+  let lastError: any;
+  const maxAttempts = Math.max(poolSize * fallbackChain.length, 2);
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    throwIfAborted(signal);
+    const activeModel = fallbackChain[modelIndex] || DEFAULT_INTELLIGENCE_MODEL;
+    const key = resolveKey(keyOrProvider, false, activeModel);
+
+    try {
+      const res = await postApiJson<ScriptOptimizationResult>(
+        "/api/gemini/optimize-script",
+        {
+          text: params.text,
+          tagMode: params.tagMode || "six-tag",
+          useIpa: params.useIpa !== false,
+          numberLanguage: params.numberLanguage || "english",
+          characterLabel: params.characterLabel || "",
+          characterStyle: params.characterStyle || "",
+          model: activeModel,
+        },
+        key,
+        signal
+      );
+      pool?.reportSuccess?.(key, activeModel);
+      return res;
+    } catch (err: any) {
+      if (signal?.aborted || err?.message === "Generation cancelled.") {
+        throw new Error("Generation cancelled.");
+      }
+      lastError = err;
+      const msg = String(err?.message || "");
+      const status = err?.status;
+
+      if (isModelUnsupportedError(err) && modelIndex < fallbackChain.length - 1) {
+        modelIndex++;
+        continue;
+      }
+
+      const invalidKey = isInvalidKeyError(status, msg);
+      const rateLimited =
+        status === 429 || status === 503 || msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
+
+      if ((invalidKey || rateLimited) && key) {
+        pool?.reportError?.(
+          key,
+          {
+            status,
+            message: msg,
+            retryAfterMs: parseRetryAfterMs(msg),
+            isDailyQuota: isDailyQuotaError(msg),
+            isInvalidKey: invalidKey,
+          },
+          activeModel
+        );
+
+        if (pool && poolSize > 1) {
+          const nextKey = resolveKey(keyOrProvider, true, activeModel);
+          if (nextKey && nextKey !== key) {
+            continue;
+          }
+        }
+        if (modelIndex < fallbackChain.length - 1) {
+          modelIndex++;
+          continue;
+        }
+      }
+
+      throw err;
+    }
+  }
+
+  throw new Error(lastError?.message || "Failed to optimize script.");
+};
+
 export const extractTextFromImage = async (
   file: File,
   apiKeyOrProvider: string | ((peek?: boolean) => string),
@@ -574,6 +725,8 @@ export const generateSpeechFromText = async (
           styleInstruction,
           language: getBcp47Language(config.language),
           voice: config.voice,
+          pitchExpression: (config.pitchExpression || "expressive") as PitchExpressionLevel,
+          pronunciationHints: config.pronunciationHints || [],
         },
         currentKey,
         signal

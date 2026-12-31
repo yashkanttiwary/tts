@@ -12,6 +12,8 @@ import {
   Search,
   BookmarkPlus,
   Trash2,
+  Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ALL_EMOTION_TAG_TABS,
@@ -24,7 +26,12 @@ import {
   formatBracketTag,
   normalizeTagName,
 } from '../data/emotionTags';
-import { EmotionIntensity } from '../services/geminiService';
+import {
+  EmotionIntensity,
+  ScriptNumberLanguage,
+  ScriptOptimizeTagMode,
+} from '../services/geminiService';
+import { PitchExpressionLevel } from '../types';
 
 export interface CustomEmotionTag {
   tag: string; // normalized lowercase without brackets
@@ -50,6 +57,18 @@ interface EmotionToolbarProps {
   onDismissNote: () => void;
   onUndoDirector?: () => void;
   activeCharacterLabel: string;
+  // Script Optimization props
+  onOptimizeScript: () => void;
+  isOptimizing: boolean;
+  optimizeTagMode: ScriptOptimizeTagMode;
+  onOptimizeTagModeChange: (mode: ScriptOptimizeTagMode) => void;
+  optimizeUseIpa: boolean;
+  onOptimizeUseIpaChange: (use: boolean) => void;
+  optimizeNumberLanguage: ScriptNumberLanguage;
+  onOptimizeNumberLanguageChange: (lang: ScriptNumberLanguage) => void;
+  // Pitch Expression control
+  pitchExpression: PitchExpressionLevel;
+  onPitchExpressionChange: (level: PitchExpressionLevel) => void;
   disabled?: boolean;
 }
 
@@ -57,6 +76,12 @@ const INTENSITY_OPTIONS: { value: EmotionIntensity; label: string }[] = [
   { value: 'subtle', label: 'Subtle' },
   { value: 'balanced', label: 'Balanced' },
   { value: 'expressive', label: 'Expressive' },
+];
+
+const PITCH_OPTIONS: { value: PitchExpressionLevel; label: string; hint: string }[] = [
+  { value: 'natural', label: 'Natural', hint: 'Gentle, true-to-voice pitch shifts' },
+  { value: 'expressive', label: 'Expressive', hint: 'Strong emotion-driven pitch & register changes' },
+  { value: 'dramatic', label: 'Dramatic', hint: 'Maximum pitch swings for crying, anger, panic & cinema' },
 ];
 
 const KIND_BUTTON_STYLES: Record<EmotionTagKind, string> = {
@@ -91,9 +116,20 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   onDismissNote,
   onUndoDirector,
   activeCharacterLabel,
+  onOptimizeScript,
+  isOptimizing,
+  optimizeTagMode,
+  onOptimizeTagModeChange,
+  optimizeUseIpa,
+  onOptimizeUseIpaChange,
+  optimizeNumberLanguage,
+  onOptimizeNumberLanguageChange,
+  pitchExpression,
+  onPitchExpressionChange,
   disabled = false,
 }) => {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [isOptSettingsOpen, setIsOptSettingsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabFilter>('Emotions');
   const [searchQuery, setSearchQuery] = useState('');
   const [customTagInput, setCustomTagInput] = useState('');
@@ -168,13 +204,50 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
       className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#090D16]/80 px-4 sm:px-5 py-2.5 space-y-2.5"
       aria-label="Emotion Direction Controls"
     >
-      {/* Main single-row control strip */}
+      {/* Main control strip */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="inline-flex items-center rounded-lg overflow-hidden border border-slate-900 dark:border-slate-200/20 shrink-0">
+            <button
+              type="button"
+              onClick={onOptimizeScript}
+              disabled={disabled || isOptimizing || isTagging || !hasText}
+              title="Optimize Hindi–Hinglish script: Devanagari Hindi + Latin English + selective /IPA/ + exact 6 delivery tags (or flexible mode)"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-bold bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+            >
+              {isOptimizing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Optimizing...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Optimize VO</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOptSettingsOpen((prev) => !prev)}
+              disabled={disabled || isOptimizing}
+              aria-expanded={isOptSettingsOpen}
+              aria-label="Script optimization options"
+              title="Optimization options (6-Tag contract, /IPA/, number style)"
+              className={`inline-flex items-center justify-center px-2 py-2 min-h-[38px] border-l border-slate-700 dark:border-slate-300 transition-colors disabled:opacity-50 ${
+                isOptSettingsOpen
+                  ? 'bg-slate-700 text-white dark:bg-slate-300 dark:text-slate-950'
+                  : 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-950'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onAutoTag}
-            disabled={disabled || isTagging || !hasText}
+            disabled={disabled || isTagging || isOptimizing || !hasText}
             title={`Analyze script and insert character-matched [emotion] tags for ${activeCharacterLabel}`}
             className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg text-xs font-bold bg-blue-700 hover:bg-blue-600 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           >
@@ -204,9 +277,9 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  disabled={disabled || isTagging}
+                  disabled={disabled || isTagging || isOptimizing}
                   onClick={() => onIntensityChange(opt.value)}
-                  className={`px-2.5 py-1.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                  className={`px-2 py-1.5 min-h-[32px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
                     selected
                       ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-sm'
                       : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
@@ -278,6 +351,108 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
           )}
         </div>
       </div>
+
+      {/* Pitch & Vocal Expression strip (makes emotions like crying, anger, panic genuinely shift pitch) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+            Pitch Expression:
+          </span>
+          <div
+            role="radiogroup"
+            aria-label="Pitch expression level"
+            className="inline-flex items-center rounded-lg p-0.5 bg-slate-200/75 dark:bg-[#070A11] border border-slate-200 dark:border-slate-800"
+          >
+            {PITCH_OPTIONS.map((opt) => {
+              const selected = pitchExpression === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={disabled}
+                  title={opt.hint}
+                  onClick={() => onPitchExpressionChange(opt.value)}
+                  className={`px-2.5 py-1 min-h-[28px] rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                    selected
+                      ? 'bg-blue-700 text-white dark:bg-cyan-500 dark:text-slate-950 shadow-sm'
+                      : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <span className="text-[11px] text-slate-600 dark:text-slate-400">
+          {pitchExpression === 'dramatic'
+            ? 'Full pitch, crack & breath immersion'
+            : pitchExpression === 'expressive'
+            ? 'Strong emotion-matched pitch shifts'
+            : 'Subtle true-to-voice pitch range'}
+        </span>
+      </div>
+
+      {/* Expandable Script Optimizer Settings */}
+      {isOptSettingsOpen && (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#070A11] px-3 py-2 text-[11px]"
+          aria-label="Script optimization configuration"
+        >
+          <div className="inline-flex items-center gap-1.5">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Tags:</span>
+            <div className="inline-flex rounded-md p-0.5 bg-slate-100 dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => onOptimizeTagModeChange('six-tag')}
+                className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap ${
+                  optimizeTagMode === 'six-tag'
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                    : 'text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                Strict 6-Tag
+              </button>
+              <button
+                type="button"
+                onClick={() => onOptimizeTagModeChange('flexible')}
+                className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap ${
+                  optimizeTagMode === 'flexible'
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
+                    : 'text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                Flexible
+              </button>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-200 cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={optimizeUseIpa}
+              onChange={(e) => onOptimizeUseIpaChange(e.target.checked)}
+              className="rounded border-slate-300 text-blue-700 dark:text-cyan-500 focus:ring-blue-600 dark:focus:ring-cyan-400"
+            />
+            <span>Selective /IPA/</span>
+          </label>
+
+          <div className="inline-flex items-center gap-1.5">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Numbers:</span>
+            <select
+              value={optimizeNumberLanguage}
+              onChange={(e) => onOptimizeNumberLanguageChange(e.target.value as ScriptNumberLanguage)}
+              aria-label="Spoken number style"
+              className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D121C] text-[11px] font-medium text-slate-800 dark:text-slate-200"
+            >
+              <option value="english">English words (4K, 1.5 lakh+)</option>
+              <option value="natural">Natural context</option>
+            </select>
+          </div>
+        </div>
+      )}
 
       {/* Director feedback line */}
       {directorNote && (

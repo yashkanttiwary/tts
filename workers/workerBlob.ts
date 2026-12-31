@@ -118,6 +118,16 @@ function splitTextIdeally(text, maxLength) {
       splitIndex = lastOpenBracket;
     }
 
+    // Never split inside an inline /IPA/ span (odd number of slashes not belonging to "://")
+    const prefixForIpa = currentText.slice(0, splitIndex);
+    const slashMatches = prefixForIpa.match(/(?<!:)\//g);
+    if (slashMatches && slashMatches.length % 2 === 1) {
+      const lastSlash = prefixForIpa.lastIndexOf('/');
+      if (lastSlash > 0) {
+        splitIndex = lastSlash;
+      }
+    }
+
     const piece = currentText.substring(0, splitIndex).trim();
     if (piece.length > 0) {
       chunks.push(piece);

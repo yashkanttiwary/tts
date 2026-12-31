@@ -63,6 +63,16 @@ export interface SegmentSummary {
   modelUsed?: string;
 }
 
+export type PitchExpressionLevel = 'natural' | 'expressive' | 'dramatic';
+
+export interface PronunciationHint {
+  original: string;
+  rendered: string;
+  intendedReading: string;
+  reason?: string;
+  confidence?: string;
+}
+
 export interface GenerationConfig {
   text: string;
   instruction: string;
@@ -71,6 +81,8 @@ export interface GenerationConfig {
   previousContext?: string;
   model?: string;
   allowFallback?: boolean;
+  pitchExpression?: PitchExpressionLevel;
+  pronunciationHints?: PronunciationHint[];
 }
 
 export enum TTSStatus {
