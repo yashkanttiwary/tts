@@ -6,9 +6,22 @@ export interface VoiceOption {
   sampleUrl?: string;
 }
 
+export type PresetCategory =
+  | 'Essentials'
+  | 'Ads & Creators'
+  | 'Cinema & Drama'
+  | 'Books & Docs'
+  | 'Robots & Calm'
+  | 'User Prompts';
+
 export interface PresetOption {
+  id?: string;
   label: string;
+  category: PresetCategory;
+  subtitle?: string;
+  tooltip: string;
   prompt: string;
+  isUser?: boolean;
 }
 
 export type GoogleModelCategory = 'tts' | 'intelligence';

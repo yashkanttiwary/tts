@@ -26,8 +26,11 @@ import {
   HelpCircle,
   Sparkles,
   Cpu,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { VoiceOption, PresetOption, TTSStatus, ScriptHistoryItem, SegmentSummary } from './types';
+import { VOICE_STYLE_CATEGORIES, VOICE_STYLE_PRESETS } from './data/voiceStyles';
 import {
   generateSpeechFromText,
   detectSpeakers,
@@ -38,7 +41,7 @@ import {
   checkServerGeminiStatus,
 } from './services/geminiService';
 import VoiceSelector from './components/VoiceSelector';
-import StylePresets from './components/StylePresets';
+import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
 import LanguageSelector from './components/LanguageSelector';
 import ApiKeyModal from './components/ApiKeyModal';
 import SettingsModal from './components/SettingsModal';
@@ -71,6 +74,7 @@ const STORAGE_KEYS = {
   TTS_MODEL: 'gemini_voice_studio_tts_model',
   INTELLIGENCE_MODEL: 'gemini_voice_studio_intel_model',
   ALLOW_MODEL_FALLBACK: 'gemini_voice_studio_model_fallback',
+  USER_PROMPTS: 'gemini_voice_studio_user_prompts',
 };
 
 const VOICES: VoiceOption[] = [
@@ -151,27 +155,6 @@ const VOICES: VoiceOption[] = [
     style: 'Soft & Expressive',
     description: 'Polished studio voice with natural pacing.',
   },
-];
-
-const PRESETS: PresetOption[] = [
-  {
-    label: 'YouTuber (Default)',
-    prompt:
-      'Great storyteller, perfect YouTuber delivering the narratives as they land most effectively with sometimes high-pitched, low-pitched modulations, as for perfect timings',
-  },
-  {
-    label: 'Tech Reviewer',
-    prompt:
-      'Smart, relatable tech reviewer giving honest buying advice—crisp, engaging, and conversational. Speaks with natural curiosity and clarity, shifting smoothly from helpful tips to a warm, confident recommendation at the end without sounding overly salesy.',
-  },
-  {
-    label: 'Storyteller',
-    prompt:
-      'Dynamic storyteller that mirrors the mood of the text—naturally adjusting speed, tone, and emotional weight to match each beat, whether quiet and slow or sharp and energetic.',
-  },
-  { label: 'News Anchor', prompt: 'Read this in a professional, neutral, and fast-paced broadcast tone:' },
-  { label: 'Excited', prompt: 'Say this with extreme excitement and high energy, almost shouting with joy:' },
-  { label: 'Whisper', prompt: 'Whisper this very quietly, intimately, and secretively:' },
 ];
 
 const DEFAULT_TEXT =
@@ -288,6 +271,41 @@ export default function App() {
     } catch {
       return '';
     }
+  });
+  const [isDirectionExpanded, setIsDirectionExpanded] = useState<boolean>(false);
+
+  const [userPrompts, setUserPrompts] = useState<PresetOption[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.USER_PROMPTS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter(
+              (item) =>
+                item &&
+                typeof item.label === 'string' &&
+                item.label.trim().length > 0 &&
+                typeof item.prompt === 'string' &&
+                item.prompt.trim().length > 0
+            )
+            .map((item) => ({
+              id: typeof item.id === 'string' && item.id ? item.id : `usr-${Math.random().toString(36).slice(2, 9)}`,
+              label: item.label.trim(),
+              category: 'User Prompts' as const,
+              tooltip:
+                typeof item.tooltip === 'string' && item.tooltip.trim()
+                  ? item.tooltip.trim()
+                  : 'Custom saved prompt',
+              prompt: item.prompt.trim(),
+              isUser: true,
+            }));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
   });
 
   const [selectedVoice, setSelectedVoice] = useState<string>(() => {
@@ -445,6 +463,14 @@ export default function App() {
       // ignore
     }
   }, [instruction]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.USER_PROMPTS, JSON.stringify(userPrompts));
+    } catch {
+      // ignore
+    }
+  }, [userPrompts]);
 
   useEffect(() => {
     try {
@@ -1648,21 +1674,44 @@ export default function App() {
             <section className="lg:col-span-8 flex flex-col order-1 lg:order-2">
               <div className="bg-white dark:bg-[#0D121C] border border-slate-200 dark:border-slate-800 dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] rounded-2xl flex flex-col flex-1 overflow-hidden shadow-sm">
                 {/* Direction & Script Actions Header */}
-                <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] space-y-2.5 shrink-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex-1 min-w-[200px]">
-                      <input
-                        type="text"
+                <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#090D16] space-y-3 shrink-0">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="flex-1 min-w-[200px] relative">
+                      <textarea
+                        rows={isDirectionExpanded ? 6 : 1}
                         value={instruction}
                         onChange={(e) => setInstruction(e.target.value)}
                         placeholder="Style Direction (e.g. 'Calm documentary host, deliberate pauses...')"
                         aria-label="Style direction instruction"
                         disabled={isGenerating}
-                        className="w-full min-h-[40px] bg-white dark:bg-[#070A11] border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/40 dark:focus:ring-cyan-400/40 focus:border-blue-600 dark:focus:border-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400"
+                        className={`w-full min-h-[40px] bg-white dark:bg-[#070A11] border border-slate-200 dark:border-slate-800 rounded-lg py-2 pl-3.5 text-sm text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600/40 dark:focus:ring-cyan-400/40 focus:border-blue-600 dark:focus:border-cyan-400 placeholder:text-slate-500 dark:placeholder:text-slate-400 custom-scrollbar resize-none ${
+                          instruction.length > 60 || instruction.includes('\n') ? 'pr-24' : 'pr-3.5'
+                        }`}
                       />
+                      {(instruction.length > 60 || instruction.includes('\n')) && (
+                        <button
+                          type="button"
+                          onClick={() => setIsDirectionExpanded((prev) => !prev)}
+                          aria-expanded={isDirectionExpanded}
+                          aria-label={isDirectionExpanded ? 'Collapse style prompt' : 'Expand full style prompt'}
+                          className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+                        >
+                          {isDirectionExpanded ? (
+                            <>
+                              <span>Hide</span>
+                              <ChevronUp className="w-3 h-3" />
+                            </>
+                          ) : (
+                            <>
+                              <span>Prompt</span>
+                              <ChevronDown className="w-3 h-3" />
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                       <button
                         type="button"
                         onClick={() => setIsDocumentScannerOpen(true)}
@@ -1704,11 +1753,34 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Quick Styles directly paired with Direction */}
+                  {/* Categorized Quick Voice Styles */}
                   <StylePresets
-                    presets={PRESETS}
+                    categories={VOICE_STYLE_CATEGORIES}
+                    presets={VOICE_STYLE_PRESETS}
+                    userPresets={userPrompts}
                     selectedInstruction={instruction}
                     onSelect={setInstruction}
+                    onSaveUserPreset={(input: SaveUserPromptInput) => {
+                      const savedId =
+                        input.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                      const entry: PresetOption = {
+                        id: savedId,
+                        label: input.label,
+                        category: 'User Prompts',
+                        tooltip: input.tooltip,
+                        prompt: input.prompt,
+                        isUser: true,
+                      };
+                      setUserPrompts((prev) =>
+                        input.id
+                          ? prev.map((p) => (p.id === input.id ? entry : p))
+                          : [entry, ...prev]
+                      );
+                      setInstruction(entry.prompt);
+                    }}
+                    onDeleteUserPreset={(id: string) => {
+                      setUserPrompts((prev) => prev.filter((p) => p.id !== id));
+                    }}
                     disabled={isGenerating}
                   />
                 </div>
