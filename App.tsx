@@ -307,7 +307,7 @@ export default function App() {
     } catch {
       // ignore
     }
-    return 'en';
+    return 'hinglish';
   });
 
   const [isMultiSpeaker, setIsMultiSpeaker] = useState(false);
