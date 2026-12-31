@@ -84,7 +84,8 @@ export const getModelShortLabel = (modelId: string): string => {
 };
 
 export const isValidGeminiKeyFormat = (key: string): boolean => {
-  return /^AIza[0-9A-Za-z_-]{20,}$/.test(key.trim());
+  const trimmed = key.trim();
+  return /^(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._=-]{20,})$/.test(trimmed);
 };
 
 const throwIfAborted = (signal?: AbortSignal) => {
@@ -221,7 +222,7 @@ export const validateApiKey = async (
 ): Promise<{ valid: boolean; reason?: string }> => {
   const trimmed = apiKey.trim();
   if (!isValidGeminiKeyFormat(trimmed)) {
-    return { valid: false, reason: "Expected a key starting with AIza..." };
+    return { valid: false, reason: "Expected a key starting with AIza... or AQ...." };
   }
   try {
     const res = await postApiJson<{ valid: boolean; reason?: string }>(

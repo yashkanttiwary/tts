@@ -189,10 +189,19 @@ export const handleGeminiApiRequest = async (req, res, pathname) => {
         await ai.models.list({ config: { pageSize: 1 } });
         sendJson(res, 200, { valid: true });
       } catch (err) {
+        const errStatus = extractApiErrorStatus(err);
         const msg = String(err?.message || 'Could not verify key');
-        if (msg.includes('400') || msg.includes('403') || msg.toLowerCase().includes('api key')) {
+        if (
+          errStatus === 400 ||
+          errStatus === 401 ||
+          errStatus === 403 ||
+          msg.includes('400') ||
+          msg.includes('401') ||
+          msg.includes('403') ||
+          msg.toLowerCase().includes('api key')
+        ) {
           sendJson(res, 200, { valid: false, reason: 'Key rejected by Google Gemini' });
-        } else if (msg.includes('429')) {
+        } else if (errStatus === 429 || msg.includes('429')) {
           sendJson(res, 200, { valid: true, reason: 'Valid key (currently rate-limited)' });
         } else {
           sendJson(res, 200, { valid: false, reason: msg });

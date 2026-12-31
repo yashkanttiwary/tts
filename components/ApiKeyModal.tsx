@@ -128,7 +128,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const malformedIndex = validKeys.findIndex((k) => !isValidGeminiKeyFormat(k));
     if (malformedIndex !== -1) {
       setError(
-        `Key ${malformedIndex + 1} does not look like a valid Google Gemini API key (keys start with "AIza" and are at least 24 characters).`
+        `Key ${malformedIndex + 1} does not look like a valid Google Gemini API key (keys start with "AIza" or "AQ." and are at least 24 characters).`
       );
       return;
     }
@@ -235,7 +235,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                         type={isVisible ? 'text' : 'password'}
                         value={keyVal}
                         onChange={(e) => handleKeyChange(index, e.target.value)}
-                        placeholder="AIzaSy..."
+                        placeholder="AIzaSy... or AQ...."
                         aria-label={`Gemini API key ${index + 1}`}
                         autoComplete="off"
                         spellCheck={false}
