@@ -985,6 +985,7 @@ export default function App() {
     setDirectorNote('');
 
     try {
+      const voiceInfo = VOICES.find((v) => v.name === selectedVoice);
       const poolController = createKeyPoolController(intelligenceModel);
       const result = await optimizeScriptText(
         {
@@ -992,8 +993,12 @@ export default function App() {
           tagMode: optimizeTagMode,
           useIpa: optimizeUseIpa,
           numberLanguage: optimizeNumberLanguage,
+          intensity: emotionIntensity,
+          language: selectedLanguage,
           characterLabel: activeCharacterLabel,
           characterStyle: instruction.trim(),
+          voiceName: selectedVoice,
+          voiceStyle: voiceInfo?.style || '',
           model: intelligenceModel,
         },
         poolController,

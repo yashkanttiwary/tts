@@ -514,8 +514,12 @@ export interface ScriptOptimizationParams {
   tagMode?: ScriptOptimizeTagMode;
   useIpa?: boolean;
   numberLanguage?: ScriptNumberLanguage;
+  intensity?: EmotionIntensity;
+  language?: string;
   characterLabel?: string;
   characterStyle?: string;
+  voiceName?: string;
+  voiceStyle?: string;
   model?: string;
 }
 
@@ -586,8 +590,12 @@ export const optimizeScriptText = async (
           tagMode: params.tagMode || "flexible",
           useIpa: params.useIpa !== false,
           numberLanguage: params.numberLanguage || "english",
+          intensity: params.intensity || "expressive",
+          language: params.language || "hinglish",
           characterLabel: params.characterLabel || "",
           characterStyle: params.characterStyle || "",
+          voiceName: params.voiceName || "",
+          voiceStyle: params.voiceStyle || "",
           model: activeModel,
         },
         key,

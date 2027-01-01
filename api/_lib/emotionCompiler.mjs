@@ -672,6 +672,26 @@ export const compileEmotionScriptToTtsInput = (
   };
 };
 
+export const EMOTION_INTENSITY_GUIDES = {
+  subtle:
+    'Use light, restrained direction: roughly 1 tag every 2-4 sentences, placed only at the strongest emotional shifts, reveals, or pauses.',
+  balanced:
+    'Use balanced, cinematic direction: roughly 1 tag per sentence or key phrase turn—enough to feel deeply alive, vocally dynamic, and human, never cluttered.',
+  expressive:
+    'Use rich, expressive performance direction: tag generously across the entire script—roughly 1-3 tags per sentence or beat (and at key clause pivots, line breaks, reveals, breaths, and pauses)—capturing pitch turns, vocal texture shifts, reactions, emphasis, and emotional arcs without cluttering every single word.',
+};
+
+export const PERFORMANCE_TAG_FAMILIES = `  * Emotions: [happy], [joyful], [warm], [tender], [nostalgic], [sad], [heartbroken], [grief-stricken], [crying], [sobbing], [regretful], [bitter], [angry], [furious], [seething], [defiant], [shocked], [awestruck], [curious], [skeptical], [anxious], [nervous], [terrified], [vulnerable], [resigned], [relieved], [proud], [triumphant], [serious], [solemn], [sincere]
+  * Delivery: [whisper], [softly], [quietly], [hushed], [under breath], [intimate], [close-mic], [breathy], [raspy], [gravelly], [husky], [velvety], [booming], [crisp], [clipped], [punchy], [monotone], [deadpan], [conversational], [commanding], [stern], [cold], [icy], [smiling], [pleading], [confessional], [secretive], [trembling], [voice breaking], [choked up]
+  * Pacing & Pauses: [short pause], [micro pause], [long pause], [dramatic pause], [beat], [two beats], [silence], [slowly], [ultra-slow], [measured], [deliberate], [hesitating], [trailing off], [fast], [rapid fire], [urgent], [accelerating], [slowing down], [snap pause], [comedic timing], [crescendo]
+  * Reactions & Sounds: [breath], [deep breath], [sharp inhale], [exhale], [long exhale], [sigh], [heavy sigh], [relieved sigh], [gasp], [laugh], [soft laugh], [nervous laugh], [bitter laugh], [chuckle], [dry chuckle], [dark chuckle], [giggle], [snicker], [cackle], [cough], [clears throat], [yawn], [groan], [grunt], [scoff], [tsk], [sniff], [sniffle], [sob], [gulp], [panting], [mhm], [shh]
+  * Suspense & Horror: [suspense], [ominous], [eerie], [creepy], [sinister], [menacing], [chilling], [haunted], [creeping dread], [paranoid], [terrified], [panicked], [breath-held], [calculating], [unhinged], [cliffhanger], [mysterious], [grim]
+  * Comedy & Wit: [sarcastic], [ironic], [dry humor], [deadpan comedy], [wry], [snarky], [sassy], [cheeky], [mischievous], [teasing], [smug], [self-deprecating], [sheepish], [awkward], [mock-serious], [unimpressed], [understated], [aside], [punchline]
+  * Story & Cinema: [cinematic], [epic], [mythic], [heroic], [tragic], [poetic], [literary], [reflective], [philosophical], [world-weary], [noir], [gritty], [bittersweet], [reverent], [climactic], [revelation], [flashback], [documentary], [true crime], [confession], [quiet resolve]
+  * Ads & Creators: [hook energy], [scroll-stopper], [punchy ad], [hype], [upbeat], [relatable], [candid], [authentic], [blunt], [hype-free], [debunking], [luxury], [minimalist], [bold claim], [price reveal], [offer drop], [warm cta], [hard cta], [closing tagline]
+  * Characters: [narrator], [storyteller], [villain], [detective], [coach], [mentor], [elder], [monarch], [rebel], [trickster], [news anchor], [commentator], [sleep guide], [robot], [broken robot], [smooth ai]
+  * Energy: [barely audible], [faint], [subdued], [calm], [grounded], [steady], [firm], [bold], [elevated], [intense], [charged], [fierce], [explosive], [shouting], [fierce whisper], [restrained], [exhausted], [fading out]`;
+
 /**
  * Builds the character-aware AI Emotion Director prompt for /api/gemini/direct-emotions.
  */
@@ -684,11 +704,7 @@ export const buildEmotionDirectorSystemPrompt = ({
   intensity = 'expressive',
 }) => {
   const intensityGuide =
-    intensity === 'subtle'
-      ? 'Use light, restrained direction: roughly 1 tag every 2-4 sentences, placed only at the strongest emotional shifts, reveals, or pauses.'
-      : intensity === 'expressive'
-      ? 'Use rich, theatrical performance direction: roughly 1-2 tags per sentence or beat, capturing micro-shifts, pitch turns, breaths, pauses, emphasis, and emotional arcs without cluttering every word.'
-      : 'Use balanced, cinematic direction: roughly 1 tag per sentence or key phrase turn—enough to feel deeply alive, vocally dynamic, and human, never cluttered.';
+    EMOTION_INTENSITY_GUIDES[intensity] || EMOTION_INTENSITY_GUIDES.expressive;
 
   const languageNote =
     language === 'hi'
@@ -718,16 +734,7 @@ STRICT RULES:
 - ${intensityGuide}
 - ${languageNote}
 - Prefer concise, vivid 1-3 word tags drawn from these 10 performance families (you may also invent a precise 1-3 word character-specific cue whenever it genuinely elevates the read):
-  * Emotions: [happy], [joyful], [warm], [tender], [nostalgic], [sad], [heartbroken], [grief-stricken], [crying], [sobbing], [regretful], [bitter], [angry], [furious], [seething], [defiant], [shocked], [awestruck], [curious], [skeptical], [anxious], [nervous], [terrified], [vulnerable], [resigned], [relieved], [proud], [triumphant], [serious], [solemn], [sincere]
-  * Delivery: [whisper], [softly], [quietly], [hushed], [under breath], [intimate], [close-mic], [breathy], [raspy], [gravelly], [husky], [velvety], [booming], [crisp], [clipped], [punchy], [monotone], [deadpan], [conversational], [commanding], [stern], [cold], [icy], [smiling], [pleading], [confessional], [secretive], [trembling], [voice breaking], [choked up]
-  * Pacing & Pauses: [short pause], [micro pause], [long pause], [dramatic pause], [beat], [two beats], [silence], [slowly], [ultra-slow], [measured], [deliberate], [hesitating], [trailing off], [fast], [rapid fire], [urgent], [accelerating], [slowing down], [snap pause], [comedic timing], [crescendo]
-  * Reactions & Sounds: [breath], [deep breath], [sharp inhale], [exhale], [long exhale], [sigh], [heavy sigh], [relieved sigh], [gasp], [laugh], [soft laugh], [nervous laugh], [bitter laugh], [chuckle], [dry chuckle], [dark chuckle], [giggle], [snicker], [cackle], [cough], [clears throat], [yawn], [groan], [grunt], [scoff], [tsk], [sniff], [sniffle], [sob], [gulp], [panting], [mhm], [shh]
-  * Suspense & Horror: [suspense], [ominous], [eerie], [creepy], [sinister], [menacing], [chilling], [haunted], [creeping dread], [paranoid], [terrified], [panicked], [breath-held], [calculating], [unhinged], [cliffhanger], [mysterious], [grim]
-  * Comedy & Wit: [sarcastic], [ironic], [dry humor], [deadpan comedy], [wry], [snarky], [sassy], [cheeky], [mischievous], [teasing], [smug], [self-deprecating], [sheepish], [awkward], [mock-serious], [unimpressed], [understated], [aside], [punchline]
-  * Story & Cinema: [cinematic], [epic], [mythic], [heroic], [tragic], [poetic], [literary], [reflective], [philosophical], [world-weary], [noir], [gritty], [bittersweet], [reverent], [climactic], [revelation], [flashback], [documentary], [true crime], [confession], [quiet resolve]
-  * Ads & Creators: [hook energy], [scroll-stopper], [punchy ad], [hype], [upbeat], [relatable], [candid], [authentic], [blunt], [hype-free], [debunking], [luxury], [minimalist], [bold claim], [price reveal], [offer drop], [warm cta], [hard cta], [closing tagline]
-  * Characters: [narrator], [storyteller], [villain], [detective], [coach], [mentor], [elder], [monarch], [rebel], [trickster], [news anchor], [commentator], [sleep guide], [robot], [broken robot], [smooth ai]
-  * Energy: [barely audible], [faint], [subdued], [calm], [grounded], [steady], [firm], [bold], [elevated], [intense], [charged], [fierce], [explosive], [shouting], [fierce whisper], [restrained], [exhausted], [fading out]
+${PERFORMANCE_TAG_FAMILIES}
 
 Active Character Context:
 - Character Preset: ${characterLabel || 'Custom Style'}

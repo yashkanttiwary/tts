@@ -7,6 +7,7 @@ import {
 } from './emotionCompiler.mjs';
 import {
   buildScriptOptimizerSystemPrompt,
+  extractBracketTags,
   validateSixTagContract,
 } from './scriptOptimizer.mjs';
 
@@ -518,8 +519,14 @@ ${text}
       const tagMode = body?.tagMode === 'six-tag' ? 'six-tag' : 'flexible';
       const useIpa = body?.useIpa !== false;
       const numberLanguage = body?.numberLanguage === 'natural' ? 'natural' : 'english';
+      const intensity = ['subtle', 'balanced', 'expressive'].includes(body?.intensity)
+        ? body.intensity
+        : 'expressive';
+      const language = typeof body?.language === 'string' ? body.language.trim() : 'hinglish';
       const characterLabel = typeof body?.characterLabel === 'string' ? body.characterLabel.trim().slice(0, 120) : '';
       const characterStyle = typeof body?.characterStyle === 'string' ? body.characterStyle.trim().slice(0, MAX_STYLE_CHARS) : '';
+      const voiceName = typeof body?.voiceName === 'string' ? body.voiceName.trim().slice(0, 120) : '';
+      const voiceStyle = typeof body?.voiceStyle === 'string' ? body.voiceStyle.trim().slice(0, 400) : '';
       const targetModel =
         (typeof body?.model === 'string' && body.model.trim()) || DEFAULT_INTELLIGENCE_MODEL;
 
@@ -540,6 +547,9 @@ ${text}
         numberLanguage,
         characterLabel,
         characterStyle,
+        voiceName,
+        voiceStyle,
+        intensity,
       });
 
       const schema = {
@@ -681,14 +691,98 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
         }
       }
 
+      let deliveryTagAudit = Array.isArray(parsed?.deliveryTagAudit)
+        ? parsed.deliveryTagAudit.filter(
+            (item) => item && typeof item.tag === 'string' && typeof item.reason === 'string'
+          )
+        : [];
+
+      // Flexible-mode safety net: if the optimizer still under-tagged (e.g. heavy Hindi/IPA script),
+      // run the same pitch-first Emotion Director pass and keep it ONLY if every spoken word/IPA matches identically.
+      if (tagMode === 'flexible' && intensity !== 'subtle') {
+        const cleanOptimized = stripBracketTags(voTtsFinal);
+        const wordCount = cleanOptimized.split(/\s+/).filter(Boolean).length;
+        const sentenceCount = Math.max(1, (cleanOptimized.match(/[.!?।॥\n]+/g) || []).length);
+        const currentTagCount = extractBracketTags(voTtsFinal).length;
+        const minExpectedTags =
+          intensity === 'expressive'
+            ? Math.min(48, Math.max(2, Math.round(Math.max(sentenceCount * 1.5, wordCount / 12))))
+            : Math.min(30, Math.max(1, Math.round(Math.max(sentenceCount * 0.9, wordCount / 22))));
+
+        const flexElapsedMs = Date.now() - optimizeStartedAt;
+        if (wordCount >= 4 && currentTagCount < minExpectedTags && flexElapsedMs < OPTIMIZE_REPAIR_TIME_BUDGET_MS) {
+          try {
+            const directorSystemPrompt = buildEmotionDirectorSystemPrompt({
+              characterStyle,
+              characterLabel,
+              voiceName,
+              voiceStyle,
+              language,
+              intensity,
+            });
+            const directorSchema = {
+              type: 'object',
+              properties: {
+                directedScript: { type: 'string' },
+                characterRead: { type: 'string' },
+              },
+              required: ['directedScript', 'characterRead'],
+            };
+            const enrichInteraction = await ai.interactions.create({
+              model: targetModel,
+              system_instruction: directorSystemPrompt,
+              input: `<SCRIPT_TO_DIRECT>\n${cleanOptimized}\n</SCRIPT_TO_DIRECT>`,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: directorSchema,
+              },
+              ...(thinkingCfg ? { generation_config: thinkingCfg } : {}),
+              store: false,
+            });
+            const enrichRaw = extractInteractionText(enrichInteraction);
+            if (enrichRaw) {
+              const enrichParsed = parseOptimizerJson(enrichRaw);
+              const candidate =
+                typeof enrichParsed?.directedScript === 'string'
+                  ? enrichParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim()
+                  : '';
+              const normalizeParity = (s) => stripBracketTags(s).replace(/\s+/g, ' ').trim();
+              const candidateTags = extractBracketTags(candidate);
+              if (
+                candidate &&
+                candidateTags.length > currentTagCount &&
+                normalizeParity(candidate) === normalizeParity(voTtsFinal)
+              ) {
+                const reasonByTag = new Map(
+                  deliveryTagAudit.map((item) => [item.tag.trim().toLowerCase(), item.reason])
+                );
+                voTtsFinal = candidate;
+                sixTagLint = validateSixTagContract(voTtsFinal);
+                const seen = new Set();
+                deliveryTagAudit = [];
+                for (const tag of candidateTags) {
+                  const key = tag.trim().toLowerCase();
+                  if (seen.has(key)) continue;
+                  seen.add(key);
+                  deliveryTagAudit.push({
+                    tag,
+                    reason:
+                      reasonByTag.get(key) ||
+                      'Directed for active persona & pitch arc',
+                  });
+                }
+              }
+            }
+          } catch {
+            // Keep first pass cleanly if enrichment fails or times out
+          }
+        }
+      }
+
       const pronunciationMap = Array.isArray(parsed?.pronunciationMap)
         ? parsed.pronunciationMap.filter(
             (item) => item && typeof item.original === 'string' && typeof item.rendered === 'string'
-          )
-        : [];
-      const deliveryTagAudit = Array.isArray(parsed?.deliveryTagAudit)
-        ? parsed.deliveryTagAudit.filter(
-            (item) => item && typeof item.tag === 'string' && typeof item.reason === 'string'
           )
         : [];
       const sourceFidelityAudit = Array.isArray(parsed?.sourceFidelityAudit)

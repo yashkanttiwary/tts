@@ -9,6 +9,7 @@ import {
   stripBracketTags,
   countBracketTags,
 } from '../api/_lib/emotionCompiler.mjs';
+import { buildScriptOptimizerSystemPrompt } from '../api/_lib/scriptOptimizer.mjs';
 import { IPA_REGEX_SOURCE, isIpaToken, findStraddledIpaStart } from '../utils/ipaUtils.ts';
 
 function loadSplitTextIdeallyFromWorker() {
@@ -147,4 +148,26 @@ test('static path boundary check prevents traversal, null bytes, and sibling-pre
   assert.equal(isAllowed('/assets/index.js\0.png'), false);
   assert.equal(isAllowed('/../dist-evil/secret.txt'), false);
   assert.equal(isAllowed('/%E0%A4%A'), false);
+});
+
+test('buildScriptOptimizerSystemPrompt uses rich 10-family direction in flexible mode and keeps six-tag strict', () => {
+  const flexPrompt = buildScriptOptimizerSystemPrompt({
+    tagMode: 'flexible',
+    intensity: 'expressive',
+    characterLabel: 'Poet',
+    voiceName: 'Aoede',
+  });
+  assert.match(flexPrompt, /Do NOT cap tags at 4 or 6/i);
+  assert.match(flexPrompt, /1-3 tags per sentence/i);
+  assert.match(flexPrompt, /Pacing & Pauses:/);
+  assert.match(flexPrompt, /Reactions & Sounds:/);
+  assert.match(flexPrompt, /Aoede/);
+
+  const sixTagPrompt = buildScriptOptimizerSystemPrompt({
+    tagMode: 'six-tag',
+    intensity: 'expressive',
+  });
+  assert.match(sixTagPrompt, /EXACTLY SIX square-bracketed delivery tags/);
+  assert.match(sixTagPrompt, /\[relaxed\] \[ending\]/);
+  assert.doesNotMatch(sixTagPrompt, /Do NOT cap tags at 4 or 6/i);
 });
