@@ -9,6 +9,7 @@ import {
   buildScriptOptimizerSystemPrompt,
   evaluateScriptPreservation,
   extractBracketTags,
+  stripLeakedPersonaPrefix,
   validateSixTagContract,
 } from './scriptOptimizer.mjs';
 
@@ -501,10 +502,12 @@ ${text}
         return;
       }
 
-      // Guard against echoed wrapper tags if a model ever includes them
-      let sanitizedScript = directedScript
-        .replace(/<\/?SCRIPT_TO_DIRECT>/gi, '')
-        .trim();
+      // Guard against echoed wrapper tags and leaked active persona prefixes (e.g. "Singer:")
+      let sanitizedScript = stripLeakedPersonaPrefix(
+        cleanScript,
+        directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim(),
+        characterLabel
+      );
 
       // Strict preservation check: Auto Cues must NEVER remove or alter a single spoken word or line
       let directPreservation = evaluateScriptPreservation(cleanScript, sanitizedScript, {
@@ -541,7 +544,11 @@ ${cleanScript}
             }
             const repairedScript =
               typeof repairParsed?.directedScript === 'string'
-                ? repairParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim()
+                ? stripLeakedPersonaPrefix(
+                    cleanScript,
+                    repairParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim(),
+                    characterLabel
+                  )
                 : '';
             if (repairedScript) {
               const repairedCheck = evaluateScriptPreservation(cleanScript, repairedScript, {
@@ -706,7 +713,11 @@ ${cleanScript}
       let parsed = await runPass(`<VO_ORIGINAL>\n${voOriginal}\n</VO_ORIGINAL>`);
       let voTtsFinal =
         typeof parsed?.voTtsFinal === 'string'
-          ? parsed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim()
+          ? stripLeakedPersonaPrefix(
+              voOriginal,
+              parsed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim(),
+              characterLabel
+            )
           : '';
 
       if (!voTtsFinal) {
@@ -735,7 +746,11 @@ ${voTtsFinal}
           const restored = await runPass(restorePrompt);
           const restoredFinal =
             typeof restored?.voTtsFinal === 'string'
-              ? restored.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim()
+              ? stripLeakedPersonaPrefix(
+                  voOriginal,
+                  restored.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim(),
+                  characterLabel
+                )
               : '';
           if (restoredFinal) {
             const restoredCheck = evaluateScriptPreservation(voOriginal, restoredFinal, {
@@ -784,7 +799,11 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
           const fixed = await runPass(fixPrompt);
           const fixedFinal =
             typeof fixed?.voTtsFinal === 'string'
-              ? fixed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim()
+              ? stripLeakedPersonaPrefix(
+                  voOriginal,
+                  fixed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim(),
+                  characterLabel
+                )
               : '';
           if (fixedFinal) {
             const fixedLint = validateSixTagContract(fixedFinal);
@@ -857,7 +876,11 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
               const enrichParsed = parseOptimizerJson(enrichRaw);
               const candidate =
                 typeof enrichParsed?.directedScript === 'string'
-                  ? enrichParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim()
+                  ? stripLeakedPersonaPrefix(
+                      voTtsFinal,
+                      enrichParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim(),
+                      characterLabel
+                    )
                   : '';
               const normalizeParity = (s) => stripBracketTags(s).replace(/\s+/g, ' ').trim();
               const candidateTags = extractBracketTags(candidate);

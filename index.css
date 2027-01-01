@@ -9,18 +9,18 @@
 
 :root {
   /* Refined Studio Daylight */
-  --studio-desk: #F4F5F8;
-  --studio-rail: #FFFFFF;
+  --studio-desk: #FFFFFF;
+  --studio-rail: #F6F7F9;
   --studio-paper: #FFFFFF;
-  --studio-well: #F0F2F6;
-  --studio-deck: #FFFFFF;
+  --studio-well: #ECEFF4;
+  --studio-deck: #F9FAFB;
   --studio-btn: #FFFFFF;
-  --studio-btn-hover: #F3F5F9;
-  --studio-btn-border: #D6D9E2;
-  --studio-rule: #E4E7EF;
-  --studio-rule-soft: #EEF0F5;
+  --studio-btn-hover: #F1F3F7;
+  --studio-btn-border: #D9DCE4;
+  --studio-rule: #E8EAEF;
+  --studio-rule-soft: #F0F2F6;
   --studio-ink: #111318;
-  --studio-ink-muted: #5A6070;
+  --studio-ink-muted: #5C6272;
   --studio-accent: #0A6CFF;
   --studio-accent-hover: #0058D6;
   --studio-accent-text: #0058D6;
@@ -38,16 +38,16 @@
 
 .dark {
   /* Precision Carbon Studio Obsidian */
-  --studio-desk: #08090C;
-  --studio-rail: #101217;
-  --studio-paper: #101217;
-  --studio-well: #181B22;
-  --studio-deck: #12141B;
+  --studio-desk: #0C0E12;
+  --studio-rail: #111318;
+  --studio-paper: #0E1015;
+  --studio-well: #1A1D25;
+  --studio-deck: #111318;
   --studio-btn: #1C2029;
   --studio-btn-hover: #252A36;
   --studio-btn-border: #2E3442;
-  --studio-rule: #222631;
-  --studio-rule-soft: #191C25;
+  --studio-rule: #212530;
+  --studio-rule-soft: #181B23;
   --studio-ink: #F5F7FA;
   --studio-ink-muted: #9BA3B4;
   --studio-accent: #2E8BFF;
@@ -98,22 +98,16 @@ body {
   }
 }
 
-/* Luminous studio atmosphere */
+/* Calm seamless studio atmosphere */
 .booth-surface {
   background-color: var(--studio-desk);
-  background-image:
-    radial-gradient(ellipse 85% 42% at 50% -14%, rgba(10, 108, 255, 0.06), transparent 65%),
-    radial-gradient(ellipse 50% 35% at 100% 100%, rgba(91, 79, 233, 0.035), transparent 60%);
 }
 
 .dark .booth-surface {
   background-color: var(--studio-desk);
-  background-image:
-    radial-gradient(ellipse 80% 42% at 50% -15%, rgba(46, 139, 255, 0.13), transparent 62%),
-    radial-gradient(ellipse 55% 38% at 92% 96%, rgba(91, 79, 233, 0.09), transparent 60%);
 }
 
-/* Crisp elevated studio module card */
+/* Crisp elevated studio module card (used sparingly for popovers/sheets) */
 .studio-card {
   background-color: var(--studio-paper);
   border: 1px solid var(--studio-rule);
@@ -142,17 +136,13 @@ body {
   background-color: var(--studio-paper);
 }
 
-/* Elevated transport bar */
+/* Clean docked transport bar */
 .tape-deck-surface {
   background-color: var(--studio-deck);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 245, 248, 0.85) 100%);
-  box-shadow: 0 -2px 18px rgba(17, 19, 24, 0.05);
 }
 
 .dark .tape-deck-surface {
   background-color: var(--studio-deck);
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(0, 0, 0, 0.35) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 -6px 24px rgba(0, 0, 0, 0.45);
 }
 
 /* Animated live recording equalizer bars */

@@ -729,16 +729,16 @@ Your job:
 
 STRICT RULES:
 - ZERO-DELETION RULE (CRITICAL): DO NOT change, rewrite, translate, summarize, add, skip, or delete a single spoken word, verse, couplet, refrain, repeated line, translation, number, speaker label (like "Narrator:" or "Maya:"), /IPA/ span, or punctuation mark from the script. Every single line from first to last must remain in the exact same order.
-- Put speaker labels BEFORE any emotion tag on a line (e.g. "Maya: [whisper] Did you hear that?").
+- ONLY if the original script already contains dialogue speaker labels (e.g. "Maya:"), keep them BEFORE any emotion tag on a line (e.g. "Maya: [whisper] Did you hear that?"). NEVER invent or prepend the active style preset name (like "Singer:" or "Poet:") into the script!
 - ALWAYS use lowercase square brackets: [tag]. Never use parentheses (), curly braces {}, asterisks *, or angle brackets <>.
 - ${intensityGuide}
 - ${languageNote}
 - Prefer concise, vivid 1-3 word tags drawn from these 10 performance families (you may also invent a precise 1-3 word character-specific cue whenever it genuinely elevates the read):
 ${PERFORMANCE_TAG_FAMILIES}
 
-Active Character Context:
-- Character Preset: ${characterLabel || 'Custom Style'}
-- Character Direction: ${characterStyle || 'Natural expressive narrator that mirrors the mood of the script.'}
+Silent Backend Character Context (NEVER write the preset label into the script!):
+- Style Label (silent metadata only): ${characterLabel || 'Custom Style'}
+- Direction Notes: ${characterStyle || 'Natural expressive narrator that mirrors the mood of the script.'}
 - Voice Talent: ${voiceName || 'Default'} (${voiceStyle || 'Versatile'})
 
 Return JSON with:

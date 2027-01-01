@@ -34,6 +34,69 @@ export const countSpokenWords = (text) => {
   return cleaned.split(/\s+/).filter(Boolean).length;
 };
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Deterministically strips a leaked active persona/style prefix (e.g. "Singer:", "Poet —",
+ * "Style: Shayar", or "[singer]") from the start of a generated script — ONLY when the
+ * user's original script did not already start with it.
+ */
+export const stripLeakedPersonaPrefix = (original, candidate, characterLabel = '') => {
+  if (typeof candidate !== 'string' || !candidate) return candidate;
+  const label = typeof characterLabel === 'string' ? characterLabel.trim() : '';
+  if (!label) return candidate;
+
+  const origTrimmed = typeof original === 'string' ? original.trimStart() : '';
+  const origNoTags = stripTagsLocally(origTrimmed);
+  const labelEsc = escapeRegex(label);
+
+  // If the user's own original script already starts with this label or contains [label] at the start, keep it untouched.
+  const origStartsWithLabel = new RegExp(`^\\s*(?:\\*\\*|__)?${labelEsc}(?:\\*\\*|__)?\\s*(?:[:：—–-]|\\.{2,}|…)`, 'i').test(
+    origNoTags
+  );
+  const origHasBracketLabel = new RegExp(`^\\s*\\[${labelEsc}\\]`, 'i').test(origTrimmed);
+  if (origStartsWithLabel || origHasBracketLabel) {
+    return candidate;
+  }
+
+  let out = candidate.trimStart();
+
+  // Preserve any valid leading performance tags like "[softly] " while checking what follows
+  const leadingTagsMatch = out.match(/^((?:\[[^\]\r\n]{1,48}\]\s*)*)/);
+  const leadingTags = leadingTagsMatch ? leadingTagsMatch[1] : '';
+  let body = out.slice(leadingTags.length);
+
+  // 1) Strip explicit header labels like "Style: Singer\n", "Character Preset: Poet\n", "Voice: Shayar:"
+  const headerRe = new RegExp(
+    `^(?:\\*\\*|__)?(?:character(?:\\s+preset)?|persona|profile|style|voice(?:\\s+style)?|delivery\\s+style)\\s*[:：]\\s*${labelEsc}(?:\\*\\*|__)?\\s*(?:[:：—–-]|\\.{2,}|…|\\r?\\n)+\\s*`,
+    'i'
+  );
+  body = body.replace(headerRe, '');
+
+  // 2) Strip direct leaked speaker-like label at the very start: "Singer:", "Singer —", "Singer...", "Poetry & Music · Singer:"
+  const directPrefixRe = new RegExp(
+    `^(?:\\*\\*|__)?(?:[A-Za-z0-9 &]{1,28}\\s*[·•|/]\\s*)?${labelEsc}(?:\\*\\*|__)?\\s*(?:[:：—–-]|\\.{2,}|…)+\\s*`,
+    'i'
+  );
+  body = body.replace(directPrefixRe, '');
+
+  // 3) Strip standalone label line at top: "Singer\n<script>" (only if there IS a second line)
+  const standaloneLineRe = new RegExp(
+    `^(?:\\*\\*|__)?(?:[A-Za-z0-9 &]{1,28}\\s*[·•|/]\\s*)?${labelEsc}(?:\\*\\*|__)?\\s*(?:\\r?\\n)+\\s*(?=\\S)`,
+    'i'
+  );
+  body = body.replace(standaloneLineRe, '');
+
+  // 4) Strip bracketed preset name ONLY when it appeared at the very start (e.g. "[singer] ")
+  let cleanedLeadingTags = leadingTags;
+  if (cleanedLeadingTags) {
+    const bracketLabelRe = new RegExp(`^\\[${labelEsc}\\]\\s*`, 'i');
+    cleanedLeadingTags = cleanedLeadingTags.replace(bracketLabelRe, '');
+  }
+
+  return `${cleanedLeadingTags}${body}`.trim();
+};
+
 /**
  * Deterministic guard ensuring Optimize VO / Auto Cues NEVER silently delete
  * verses, lines, translations, or spoken content from the user's script.
@@ -200,8 +263,8 @@ export const buildScriptOptimizerSystemPrompt = ({
    - Do NOT cap tags at 4 or 6! Give voTtsFinal the FULL expressive voice-director treatment in this single pass.
    - ${intensityGuide}
    - Think character-first AND pitch-first: place concise lowercase 1–3 word square-bracket cues at openings, emotional shifts, rhetorical questions, key contrasts, product/benefit reveals, punch words, line breaks, breaths, pauses, reactions, and closing cadence.
-   - Use ONLY lowercase square brackets [tag] (never (), {}, *, or <>). Do NOT invent new spoken words to fit tags, and keep speaker labels BEFORE tags (e.g. "Maya: [whisper] ...").
-   - Draw vivid, context-specific tags from these 10 performance families (matching the active voice & persona — never generic repeated fillers):
+    - Use ONLY lowercase square brackets [tag] (never (), {}, *, or <>). Do NOT invent new spoken words to fit tags. ONLY if the original script already contains dialogue speaker labels (e.g. "Maya:"), keep them BEFORE tags (e.g. "Maya: [whisper] ...").
+    - Draw vivid, context-specific tags from these 10 performance families (matching the active voice & persona — never generic repeated fillers):
 ${PERFORMANCE_TAG_FAMILIES}`;
 
   const ipaContract = useIpa
@@ -222,10 +285,11 @@ ${PERFORMANCE_TAG_FAMILIES}`;
 
   const characterContext =
     characterLabel || characterStyle || voiceName
-      ? `\nActive Voice/Persona Context (for tag tone & pitch direction ONLY — NEVER rewrite spoken words to match it):
-- Character Preset: ${characterLabel || 'Custom Style'}
-- Character Direction: ${characterStyle || 'Natural Indian conversational delivery.'}
-- Voice Talent: ${voiceName || 'Default'} (${voiceStyle || 'Versatile'})`
+      ? `\nSilent Backend Voice/Persona Direction (DO NOT WRITE THIS INTO voTtsFinal!):
+- Active Style Label (SILENT METADATA ONLY — NEVER prepend "${characterLabel || 'this style'}:" or "${characterLabel || 'this style'}..." or "[${(characterLabel || 'style').toLowerCase()}]" to the script!): ${characterLabel || 'Custom Style'}
+- Direction Notes: ${characterStyle || 'Natural Indian conversational delivery.'}
+- Voice Talent: ${voiceName || 'Default'} (${voiceStyle || 'Versatile'})
+- CRITICAL: Start voTtsFinal DIRECTLY with the user's actual script (and performance tags). Treat the persona above strictly as invisible directing guidance, NEVER as a speaker label, title, or prefix.`
       : '';
 
   return `You are a Senior Indian Hindi–Hinglish TTS Script Optimization Director, IPA Pronunciation Specialist, Semantic-Fidelity Auditor, and Veteran Performance-Tag Director. You specialize in natural Indian conversational voiceovers, stories, poetry, ads, shopping and finance content, technology, sports, and short-form A-roll. You are NOT an unconstrained copywriter.

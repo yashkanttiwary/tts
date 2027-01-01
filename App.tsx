@@ -18,7 +18,6 @@ import {
   Layers,
   FastForward,
   Settings,
-  Users,
   FileText,
   Trash2,
   RotateCcw,
@@ -31,7 +30,6 @@ import {
   SlidersHorizontal,
   FileEdit,
   Upload,
-  Gauge,
   MoreHorizontal,
   Mic,
   ChevronRight,
@@ -64,6 +62,7 @@ import {
 import { countEmotionTags, normalizeTagName, stripEmotionTags } from './data/emotionTags';
 import VoiceSelector from './components/VoiceSelector';
 import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
+import DesktopStyleModal from './components/DesktopStyleModal';
 import EmotionToolbar, { CustomEmotionTag } from './components/EmotionToolbar';
 import EmotionTagViewer from './components/EmotionTagViewer';
 import ScriptOptimizerPanel from './components/ScriptOptimizerPanel';
@@ -387,15 +386,32 @@ export default function App() {
   const [isDetecting, setIsDetecting] = useState(false);
   const [mobileTab, setMobileTab] = useState<'script' | 'voice' | 'style'>('script');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isScriptMoreOpen, setIsScriptMoreOpen] = useState(false);
+  const [closeToolbarDrawersSignal, setCloseToolbarDrawersSignal] = useState(0);
+  const scriptMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isMobileMenuOpen) return;
+    if (!isMobileMenuOpen && !isScriptMoreOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsMobileMenuOpen(false);
+      if (e.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+        setIsScriptMoreOpen(false);
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (scriptMoreRef.current && !scriptMoreRef.current.contains(e.target as Node)) {
+        setIsScriptMoreOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isMobileMenuOpen]);
+    if (isScriptMoreOpen) {
+      document.addEventListener('mousedown', onClickOutside);
+    }
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, [isMobileMenuOpen, isScriptMoreOpen]);
 
   // Emotion Direction & Pitch State
   const [emotionIntensity, setEmotionIntensity] = useState<EmotionIntensity>('expressive');
@@ -1699,87 +1715,71 @@ export default function App() {
       <audio ref={silentAudioRef} id="background-audio" loop playsInline src={silentWavUrl || undefined} />
 
       <div className="fixed inset-0 overflow-hidden w-full max-w-full flex flex-col booth-surface text-[var(--studio-ink)] transition-colors duration-200">
-        {/* Top Studio Bar: ultra-clean compact mobile app bar, full macOS toolbar on desktop */}
-        <header className="relative z-30 w-full px-3 sm:px-5 py-2 sm:py-2.5 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0">
-          {/* Zone 1: Brand icon + concise wordmark */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl studio-primary-cta flex items-center justify-center shrink-0">
-              <Radio className="w-4 h-4" />
+        {/* Top Studio Bar: compact mobile app bar, calm borderless navigation on desktop */}
+        <header className="relative z-30 w-full px-3 sm:px-5 h-13 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)] flex items-center justify-between gap-2 sm:gap-6 shrink-0">
+          {/* Zone 1: Brand icon + clean single-line wordmark */}
+          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+            <div className="w-7 h-7 rounded-lg studio-primary-cta flex items-center justify-center shrink-0">
+              <Radio className="w-3.5 h-3.5" />
             </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-[15px] sm:text-lg font-semibold tracking-tight text-[var(--studio-ink)] whitespace-nowrap truncate">
-                <span className="hidden sm:inline">Tiwary </span>Voice Studio
-              </h1>
-              <span
-                aria-hidden="true"
-                className={`hidden sm:inline-block w-2 h-2 rounded-full shrink-0 transition-all duration-300 ${
-                  isGenerating
-                    ? 'bg-[var(--studio-tally)] shadow-[0_0_8px_rgba(229,72,77,0.85)]'
-                    : status === TTSStatus.SUCCESS
-                    ? 'bg-[var(--studio-ready)]'
-                    : 'bg-[var(--studio-btn-border)]'
-                }`}
-                title={isGenerating ? 'Recording live' : status === TTSStatus.SUCCESS ? 'Audio ready' : 'Standby'}
-              />
-            </div>
+            <h1 className="text-[15px] font-semibold tracking-tight text-[var(--studio-ink)] whitespace-nowrap truncate">
+              <span className="hidden sm:inline">Tiwary </span>Voice Studio
+            </h1>
           </div>
 
-          {/* Zone 2: Tactile bordered toolbar buttons with icons */}
+          {/* Zone 2: Quiet borderless desktop navigation */}
           <nav
             aria-label="Studio tools"
-            className="hidden md:flex items-center gap-2 shrink-0"
+            className="hidden md:flex items-center gap-1 shrink-0"
           >
             <button
               type="button"
               onClick={() => setIsModelsOpen(true)}
               aria-label="Choose Google AI models"
-              title={`Speech: ${ttsModel} · OCR: ${intelligenceModel}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+              title={`Speech: ${getModelShortLabel(ttsModel)} · Director: ${getModelShortLabel(intelligenceModel)}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-[13px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors whitespace-nowrap shrink-0"
             >
-              <Cpu className="w-3.5 h-3.5 text-[var(--studio-accent-text)]" />
+              <Cpu className="w-3.5 h-3.5" />
               <span>Models</span>
-              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded-md bg-[var(--studio-well)] text-[var(--studio-ink-muted)]">
-                {getModelShortLabel(ttsModel)}
-              </span>
             </button>
             <button
               type="button"
               onClick={() => setIsHistoryOpen(true)}
               aria-label="Open recent scripts"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-[13px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors whitespace-nowrap shrink-0"
             >
-              <History className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <History className="w-3.5 h-3.5" />
               <span>History</span>
             </button>
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               aria-label="Settings and RPM limits"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-[13px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors whitespace-nowrap shrink-0"
             >
-              <Settings className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <Settings className="w-3.5 h-3.5" />
               <span>Settings</span>
             </button>
             <button
               type="button"
               onClick={() => setIsHelpOpen(true)}
               aria-label="How this app works"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-[13px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors whitespace-nowrap shrink-0"
             >
-              <HelpCircle className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <HelpCircle className="w-3.5 h-3.5" />
               <span>Guide</span>
             </button>
           </nav>
 
-          {/* Zone 3: API key button + theme toggle + mobile More menu */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Zone 3: Compact API status action + quiet theme toggle + mobile More menu */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setIsApiModalOpen(true)}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-colors active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
                 hasAnyApiAccess
-                  ? 'border border-[var(--studio-ready)]/40 bg-[var(--studio-ready-soft)] text-[var(--studio-ready)] hover:bg-[var(--studio-ready)]/18'
-                  : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white border border-transparent'
+                  ? 'bg-[var(--studio-ready-soft)] text-[var(--studio-ready)] hover:bg-[var(--studio-ready)]/16'
+                  : 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent)]/16'
               }`}
             >
               {keyCount > 0 ? (
@@ -1809,9 +1809,9 @@ export default function App() {
               onClick={() => setIsDarkMode(!isDarkMode)}
               aria-label={isDarkMode ? 'Switch to Studio Daylight light mode' : 'Switch to Pro Obsidian dark mode'}
               title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
+              className="p-2 min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors active:scale-[0.98] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
             >
-              {isDarkMode ? <Sun className="w-4 h-4 text-[var(--studio-brass)]" /> : <Moon className="w-4 h-4 text-[var(--studio-accent-text)]" />}
+              {isDarkMode ? <Sun className="w-4 h-4 text-[var(--studio-brass)]" /> : <Moon className="w-4 h-4" />}
             </button>
 
             <button
@@ -1820,23 +1820,23 @@ export default function App() {
               aria-label="Open studio tools menu"
               aria-haspopup="dialog"
               aria-expanded={isMobileMenuOpen}
-              className="flex md:hidden p-2 min-w-[36px] min-h-[36px] items-center justify-center rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
+              className="flex md:hidden p-2 min-w-[34px] min-h-[34px] items-center justify-center rounded-lg text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors active:scale-[0.98] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
           </div>
         </header>
 
-        {/* Main Viewport-Constrained Studio Workspace: Edge-to-edge native tabs on Mobile, 2-Column 1→2→3 on Desktop */}
-        <main className="flex-1 w-full max-w-[1600px] mx-auto px-0 pt-0 pb-0 lg:px-4 lg:pt-3 lg:pb-3 flex flex-col lg:grid lg:grid-cols-[292px_minmax(0,1fr)] gap-0 lg:gap-3 min-h-0 overflow-hidden">
+        {/* Main Viewport-Constrained Studio Workspace: Edge-to-edge native tabs on Mobile, seamless hairline split on Desktop */}
+        <main className="flex-1 w-full flex flex-col lg:grid lg:grid-cols-[264px_minmax(0,1fr)] gap-0 min-h-0 overflow-hidden">
           {/* Left Studio Rail / Mobile Voice Tab */}
           <aside
             className={`${
               mobileTab === 'voice' ? 'flex' : 'hidden'
-            } lg:flex flex-col flex-1 lg:flex-none lg:h-full min-h-0 overflow-hidden bg-[var(--studio-paper)] lg:studio-card lg:rounded-2xl`}
+            } lg:flex flex-col flex-1 lg:flex-none lg:h-full min-h-0 overflow-hidden bg-[var(--studio-paper)] lg:bg-[var(--studio-rail)] lg:border-r lg:border-[var(--studio-rule)]`}
           >
-            {/* Step 1: Voice Cast (scrollable inside rail & full-height on mobile Voice tab) */}
-            <div className="p-3.5 flex flex-col flex-1 min-h-0">
+            {/* Voice Cast (scrollable borderless source list) */}
+            <div className="p-3.5 lg:px-3 lg:py-3.5 flex flex-col flex-1 min-h-0">
               <VoiceSelector
                 voices={VOICES}
                 selectedVoice={selectedVoice}
@@ -1854,7 +1854,7 @@ export default function App() {
             </div>
 
             {/* Language Selector */}
-            <div className="px-3.5 py-3 border-t border-[var(--studio-rule)] shrink-0">
+            <div className="px-3.5 lg:px-3 py-3 border-t border-[var(--studio-rule)] shrink-0">
               <LanguageSelector
                 selectedLanguage={selectedLanguage}
                 onSelect={setSelectedLanguage}
@@ -1863,16 +1863,11 @@ export default function App() {
             </div>
 
             {/* Multi-Speaker Casting */}
-            <div className="px-3.5 py-2.5 border-t border-[var(--studio-rule)] space-y-2.5 shrink-0 max-h-[36dvh] lg:max-h-[220px] overflow-y-auto custom-scrollbar">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-6 h-6 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
-                    <Users className="w-3.5 h-3.5" />
-                  </div>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono truncate">
-                    Multi-Speaker
-                  </h2>
-                </div>
+            <div className="px-3.5 lg:px-3 py-3 border-t border-[var(--studio-rule)] space-y-2.5 shrink-0 max-h-[36dvh] lg:max-h-[240px] overflow-y-auto custom-scrollbar">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <h2 className="text-[12px] font-medium text-[var(--studio-ink-muted)] truncate">
+                  Multi-Speaker
+                </h2>
                 <button
                   type="button"
                   role="switch"
@@ -1880,18 +1875,18 @@ export default function App() {
                   aria-label="Toggle Multi-Speaker Casting"
                   onClick={() => setIsMultiSpeaker(!isMultiSpeaker)}
                   disabled={isGenerating}
-                  className="min-w-[44px] min-h-[28px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] rounded-lg"
+                  className="min-w-[40px] min-h-[26px] inline-flex items-center justify-end focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] rounded-lg"
                 >
                   <span
-                    className={`relative inline-flex h-5.5 w-10 items-center rounded-full transition-colors ${
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
                       isMultiSpeaker
                         ? 'bg-[var(--studio-accent)]'
                         : 'bg-[var(--studio-btn-border)]'
                     }`}
                   >
                     <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                        isMultiSpeaker ? 'translate-x-5' : 'translate-x-0.5'
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        isMultiSpeaker ? 'translate-x-4.5' : 'translate-x-0.5'
                       }`}
                     />
                   </span>
@@ -1899,26 +1894,26 @@ export default function App() {
               </div>
 
               {isMultiSpeaker && (
-                <div className="pt-2 border-t border-[var(--studio-rule-soft)] space-y-2.5">
+                <div className="pt-1 space-y-2">
                   <div className="flex gap-1.5">
                     <button
                       type="button"
                       onClick={() => (isDetecting ? handleCancelDetectSpeakers() : handleDetectSpeakers())}
                       disabled={isGenerating}
-                      className="flex-1 min-h-[34px] flex items-center justify-center gap-1.5 bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white text-xs font-semibold py-1.5 px-2.5 rounded-xl shadow-xs transition-all active:scale-[0.98] disabled:opacity-50"
+                      className="flex-1 min-h-[32px] flex items-center justify-center gap-1.5 bg-[var(--studio-accent-soft)] hover:bg-[var(--studio-accent)]/15 text-[var(--studio-accent-text)] text-xs font-semibold py-1.5 px-2.5 rounded-lg transition-colors active:scale-[0.98] disabled:opacity-50"
                     >
                       {isDetecting ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
                         <Wand2 className="w-3.5 h-3.5" />
                       )}
-                      <span>{isDetecting ? 'Cancel' : 'Detect Speakers'}</span>
+                      <span>{isDetecting ? 'Cancel' : 'Detect'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => updateEditorText(DIALOGUE_SAMPLE, false)}
                       disabled={isGenerating || isDetecting}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] hover:bg-[var(--studio-btn-hover)] text-xs font-semibold text-[var(--studio-ink)] rounded-xl shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] bg-[var(--studio-paper)] border border-[var(--studio-rule)] hover:bg-[var(--studio-btn-hover)] text-xs font-medium text-[var(--studio-ink)] rounded-lg transition-colors active:scale-[0.98] whitespace-nowrap"
                       title="Load a sample multi-speaker dialogue script"
                     >
                       <FileText className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
@@ -1927,21 +1922,21 @@ export default function App() {
                   </div>
 
                   {speakersStaleNotice && (
-                    <p className="text-[11px] text-[var(--studio-brass)] bg-[var(--studio-brass)]/10 border border-[var(--studio-brass)]/25 rounded-lg px-2 py-1.5">
+                    <p className="text-[11px] text-[var(--studio-brass)] bg-[var(--studio-brass)]/10 rounded-lg px-2 py-1.5">
                       Script changed — detect speakers again before recording.
                     </p>
                   )}
 
                   {detectedSpeakers.length > 0 && (
-                    <div className="space-y-1.5">
+                    <div className="space-y-1">
                       {(Array.from(new Set(detectedSpeakers.map((s) => s.speaker))) as string[]).map(
                         (speaker) => (
                           <div
                             key={speaker}
-                            className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+                            className="flex items-center justify-between gap-2 py-1 px-1.5 rounded-lg bg-[var(--studio-paper)]"
                           >
                             <span
-                              className="text-xs font-semibold text-[var(--studio-ink)] truncate w-1/2 pl-1"
+                              className="text-xs font-medium text-[var(--studio-ink)] truncate w-1/2 pl-0.5"
                               title={speaker}
                             >
                               {speaker}
@@ -1956,7 +1951,7 @@ export default function App() {
                                 }))
                               }
                               disabled={isGenerating}
-                              className="w-1/2 min-h-[30px] bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] rounded-lg text-xs font-semibold px-1.5 py-0.5 focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 text-[var(--studio-ink)]"
+                              className="w-1/2 min-h-[28px] bg-[var(--studio-well)] rounded-md text-xs font-medium px-1.5 py-0.5 focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 text-[var(--studio-ink)]"
                             >
                               {VOICES.map((v) => (
                                 <option key={v.name} value={v.name}>
@@ -1972,74 +1967,29 @@ export default function App() {
                 </div>
               )}
             </div>
-
-            {/* Quiet studio spec footer */}
-            <div className="px-3.5 py-2 border-t border-[var(--studio-rule)] bg-[var(--studio-well)]/45 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-              <span className="inline-flex items-center gap-1">
-                <Gauge className="w-3 h-3" />
-                <span>{rpmLimit} RPM/key</span>
-              </span>
-              <span className="inline-flex items-center gap-1 truncate">
-                <Cpu className="w-3 h-3 shrink-0" />
-                <span className="truncate">{getModelShortLabel(intelligenceModel)}</span>
-              </span>
-            </div>
           </aside>
 
-          {/* Right Primary Workspace: Step 2 (Style Tab on Mobile / Collapsible Bar on Desktop) + Step 3 (Script Tab) */}
+          {/* Right Primary Stage: Full-height calm sheet on desktop, Style/Script tabs on mobile */}
           <div
             className={`${
               mobileTab === 'voice' ? 'hidden' : 'flex'
-            } lg:flex flex-col flex-1 gap-2.5 lg:gap-3 min-w-0 min-h-0 lg:h-full overflow-hidden`}
+            } lg:flex flex-col flex-1 min-w-0 min-h-0 lg:h-full overflow-hidden bg-[var(--studio-paper)]`}
           >
-            {/* Step 2: Delivery Style & Direction — Full view on mobile Style tab, calm summary bar on desktop */}
+            {/* Mobile Full-View Style Tab (Desktop Style drawer now opens seamlessly inside Script stage!) */}
             <section
               aria-label="Voice Direction and Delivery Style"
               className={`${
                 mobileTab === 'style' ? 'flex flex-1 min-h-0' : 'hidden'
-              } lg:flex lg:flex-none lg:shrink-0 flex-col bg-[var(--studio-paper)] lg:studio-card lg:rounded-2xl overflow-hidden`}
+              } lg:hidden flex-col bg-[var(--studio-paper)] overflow-hidden`}
             >
-              <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsStylePanelOpen((prev) => !prev)}
-                  aria-expanded={isStylePanelOpen}
-                  className="hidden lg:flex items-center gap-2.5 min-w-0 flex-1 text-left group rounded-lg overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)]"
-                >
-                  <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1 overflow-hidden">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono shrink-0">
-                        2 · Delivery Style
-                      </span>
-                      <span className="text-xs font-semibold text-[var(--studio-ink)] truncate">
-                        {activeStylePreset
-                          ? `${activeStylePreset.category} · ${activeStylePreset.label}`
-                          : instruction.trim()
-                          ? 'Custom Direction'
-                          : 'Default Natural'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[var(--studio-ink-muted)] truncate">
-                      {activeStylePreset
-                        ? activeStylePreset.tooltip
-                        : instruction.trim()
-                        ? instruction.trim()
-                        : 'Click Choose Style to pick a persona (Poet, Shayar, Singer, Cinema, Ads & more)'}
-                    </p>
-                  </div>
-                </button>
-
-                {/* Mobile Style View Header */}
-                <div className="flex lg:hidden items-center gap-2.5 min-w-0 flex-1">
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono truncate">
-                      2 · Delivery Style
+                      Delivery Style
                     </p>
                     <p className="text-xs font-semibold text-[var(--studio-ink)] truncate">
                       {activeStylePreset
@@ -2051,121 +2001,94 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {instruction.trim().length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setInstruction('')}
-                      disabled={isGenerating}
-                      title="Reset delivery style to default"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-tally)] hover:border-[var(--studio-tally)]/40 hover:bg-[var(--studio-tally)]/5 shadow-xs transition-all"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reset</span>
-                    </button>
-                  )}
-
+                {instruction.trim().length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setIsStylePanelOpen((prev) => !prev)}
-                    aria-expanded={isStylePanelOpen}
-                    className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap ${
-                      isStylePanelOpen
-                        ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                        : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:border-[var(--studio-accent)]/60 hover:bg-[var(--studio-accent-soft)]'
-                    }`}
+                    onClick={() => setInstruction('')}
+                    disabled={isGenerating}
+                    title="Reset delivery style to default"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-tally)] hover:border-[var(--studio-tally)]/40 hover:bg-[var(--studio-tally)]/5 shadow-xs transition-all"
                   >
-                    <span>{isStylePanelOpen ? 'Done' : 'Choose Style'}</span>
-                    {isStylePanelOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
                   </button>
-                </div>
+                )}
               </div>
 
-              <div
-                className={`${
-                  mobileTab === 'style' ? 'flex flex-col flex-1 min-h-0' : 'hidden'
-                } ${
-                  isStylePanelOpen ? 'lg:block' : 'lg:hidden'
-                } px-3 sm:px-4 pb-3.5 pt-3 border-t border-[var(--studio-rule)] space-y-3 lg:max-h-[44vh] overflow-y-auto custom-scrollbar`}
-              >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="style-direction-input"
-                        className="text-xs font-semibold text-[var(--studio-ink)]"
+              <div className="flex flex-col flex-1 min-h-0 px-3 pb-3.5 pt-3 border-t border-[var(--studio-rule)] space-y-3 overflow-y-auto custom-scrollbar">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="style-direction-input-mobile"
+                      className="text-xs font-semibold text-[var(--studio-ink)]"
+                    >
+                      Custom Direction Prompt
+                    </label>
+                    {(instruction.length > 60 || instruction.includes('\n')) && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDirectionExpanded((prev) => !prev)}
+                        aria-expanded={isDirectionExpanded}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] transition-colors"
                       >
-                        Custom Direction Prompt
-                      </label>
-                      {(instruction.length > 60 || instruction.includes('\n')) && (
-                        <button
-                          type="button"
-                          onClick={() => setIsDirectionExpanded((prev) => !prev)}
-                          aria-expanded={isDirectionExpanded}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] transition-colors"
-                        >
-                          <span>{isDirectionExpanded ? 'Collapse' : 'Expand Prompt'}</span>
-                          {isDirectionExpanded ? (
-                            <ChevronUp className="w-3 h-3" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                    <textarea
-                      id="style-direction-input"
-                      rows={isDirectionExpanded ? 6 : 2}
-                      value={instruction}
-                      onChange={(e) => setInstruction(e.target.value)}
-                      placeholder="Write custom voice direction (e.g. 'Warm documentary host, unhurried pauses...')"
-                      disabled={isGenerating}
-                      className="w-full min-h-[52px] rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] px-3 py-2 text-xs sm:text-sm text-[var(--studio-ink)] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)] placeholder:text-[var(--studio-ink-muted)] custom-scrollbar resize-y"
-                    />
+                        <span>{isDirectionExpanded ? 'Collapse' : 'Expand Prompt'}</span>
+                        {isDirectionExpanded ? (
+                          <ChevronUp className="w-3 h-3" />
+                        ) : (
+                          <ChevronDown className="w-3 h-3" />
+                        )}
+                      </button>
+                    )}
                   </div>
-
-                  {/* Connected Category Tabs + Preset Buttons */}
-                  <StylePresets
-                    categories={VOICE_STYLE_CATEGORIES}
-                    presets={VOICE_STYLE_PRESETS}
-                    userPresets={userPrompts}
-                    selectedInstruction={instruction}
-                    onSelect={setInstruction}
-                    onSaveUserPreset={(input: SaveUserPromptInput) => {
-                      const savedId =
-                        input.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-                      const entry: PresetOption = {
-                        id: savedId,
-                        label: input.label,
-                        category: 'User Prompts',
-                        tooltip: input.tooltip,
-                        prompt: input.prompt,
-                        isUser: true,
-                      };
-                      setUserPrompts((prev) =>
-                        input.id
-                          ? prev.map((p) => (p.id === input.id ? entry : p))
-                          : [entry, ...prev]
-                      );
-                      setInstruction(entry.prompt);
-                    }}
-                    onDeleteUserPreset={(id: string) => {
-                      setUserPrompts((prev) => prev.filter((p) => p.id !== id));
-                    }}
+                  <textarea
+                    id="style-direction-input-mobile"
+                    rows={isDirectionExpanded ? 6 : 2}
+                    value={instruction}
+                    onChange={(e) => setInstruction(e.target.value)}
+                    placeholder="Write custom voice direction (e.g. 'Warm documentary host, unhurried pauses...')"
                     disabled={isGenerating}
+                    className="w-full min-h-[52px] rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] px-3 py-2 text-xs sm:text-sm text-[var(--studio-ink)] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)] placeholder:text-[var(--studio-ink-muted)] custom-scrollbar resize-y"
                   />
+                </div>
+
+                <StylePresets
+                  categories={VOICE_STYLE_CATEGORIES}
+                  presets={VOICE_STYLE_PRESETS}
+                  userPresets={userPrompts}
+                  selectedInstruction={instruction}
+                  onSelect={setInstruction}
+                  onSaveUserPreset={(input: SaveUserPromptInput) => {
+                    const savedId =
+                      input.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                    const entry: PresetOption = {
+                      id: savedId,
+                      label: input.label,
+                      category: 'User Prompts',
+                      tooltip: input.tooltip,
+                      prompt: input.prompt,
+                      isUser: true,
+                    };
+                    setUserPrompts((prev) =>
+                      input.id
+                        ? prev.map((p) => (p.id === input.id ? entry : p))
+                        : [entry, ...prev]
+                    );
+                    setInstruction(entry.prompt);
+                  }}
+                  onDeleteUserPreset={(id: string) => {
+                    setUserPrompts((prev) => prev.filter((p) => p.id !== id));
+                  }}
+                  disabled={isGenerating}
+                />
               </div>
             </section>
 
-            {/* Step 3: Script & Performance Cues (expands to fill remaining viewport height) */}
+            {/* Primary Script Stage */}
             <section
               aria-label="Script Editor"
               className={`${
                 mobileTab === 'script' ? 'flex flex-1 min-h-0' : 'hidden'
-              } lg:flex lg:flex-1 lg:min-h-0 flex-col bg-[var(--studio-paper)] lg:studio-card lg:rounded-2xl overflow-hidden`}
+              } lg:flex lg:flex-1 lg:min-h-0 flex-col bg-[var(--studio-paper)] overflow-hidden`}
             >
               {/* Mobile Quick Context Strip: clean borderless tonal pills to switch Voice or Style */}
               <div className="grid lg:hidden grid-cols-2 gap-1.5 px-2.5 py-2 border-b border-[var(--studio-rule-soft)] bg-[var(--studio-paper)] shrink-0">
@@ -2200,62 +2123,9 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Script Header Bar — desktop only (reclaims ~48px on mobile & eliminates duplicate count) */}
-              <div className="hidden lg:flex px-4 py-2 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)] items-center justify-between gap-2 shrink-0 min-w-0">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
-                    <FileEdit className="w-3.5 h-3.5" />
-                  </div>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono shrink-0">
-                    3 · Script
-                  </h2>
-                </div>
-
-                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsDocumentScannerOpen(true)}
-                    disabled={isGenerating}
-                    className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 min-h-[32px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:border-[var(--studio-accent)]/60 hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
-                    title="Import text from PDF, DOCX, TXT, MD, or Image"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-text)] shrink-0" />
-                    <span>Import</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => updateEditorText(DEFAULT_TEXT, true)}
-                    disabled={isGenerating}
-                    className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 min-h-[32px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
-                    title="Load starter sample script"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--studio-brass)] shrink-0" />
-                    <span>Sample</span>
-                  </button>
-
-                  {text.trim().length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUndoDraft(text);
-                        updateEditorText('', false);
-                      }}
-                      disabled={isGenerating}
-                      aria-label="Clear script text"
-                      title="Clear script text"
-                      className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 min-h-[32px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-tally)] hover:border-[var(--studio-tally)]/40 hover:bg-[var(--studio-tally)]/10 shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="hidden sm:inline">Clear</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
               {/* Undo banner */}
               {undoDraft !== null && (
-                <div className="bg-[var(--studio-brass)]/10 border-b border-[var(--studio-brass)]/25 px-4 py-2 flex items-center justify-between gap-3 text-xs shrink-0">
+                <div className="bg-[var(--studio-brass)]/10 border-b border-[var(--studio-brass)]/25 px-4 lg:px-5 py-2 flex items-center justify-between gap-3 text-xs shrink-0">
                   <span className="text-[var(--studio-ink)] font-semibold">
                     Previous draft replaced. Want it back?
                   </span>
@@ -2263,7 +2133,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleUndoImport}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[28px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[28px] rounded-lg bg-[var(--studio-paper)] text-xs font-semibold text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)]"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Undo</span>
@@ -2271,7 +2141,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setUndoDraft(null)}
-                      className="px-2 py-1 min-h-[28px] rounded-lg text-xs font-semibold text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
+                      className="px-2 py-1 min-h-[28px] rounded-lg text-xs font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
                     >
                       Dismiss
                     </button>
@@ -2279,7 +2149,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* Calm Single-Row Director & Cue Controls */}
+              {/* Single Unified Studio Toolbar (Style + Optimize/Cues + Import/More/Options on Desktop) */}
               <EmotionToolbar
                 intensity={emotionIntensity}
                 onIntensityChange={setEmotionIntensity}
@@ -2323,6 +2193,147 @@ export default function App() {
                 pitchExpression={pitchExpression}
                 onPitchExpressionChange={setPitchExpression}
                 disabled={isGenerating}
+                closeDrawersSignal={closeToolbarDrawersSignal}
+                onDrawerOpen={() => {
+                  setIsStylePanelOpen(false);
+                  setIsScriptMoreOpen(false);
+                }}
+                desktopLeadingSlot={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsStylePanelOpen(true);
+                      setCloseToolbarDrawersSignal((s) => s + 1);
+                      setIsScriptMoreOpen(false);
+                    }}
+                    aria-haspopup="dialog"
+                    aria-expanded={isStylePanelOpen}
+                    title={
+                      activeStylePreset
+                        ? `${activeStylePreset.category} · ${activeStylePreset.tooltip}`
+                        : instruction.trim()
+                        ? instruction.trim()
+                        : 'Choose a delivery style (Poet, Shayar, Singer, Cinema, Ads & more)'
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[32px] rounded-lg border text-xs transition-all whitespace-nowrap max-w-[220px] shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${
+                      isStylePanelOpen || activeStylePreset || instruction.trim()
+                        ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/35 text-[var(--studio-accent-text)] font-semibold hover:bg-[var(--studio-accent)]/15'
+                        : 'bg-[var(--studio-paper)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] font-medium hover:bg-[var(--studio-well)]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                    <span className="truncate font-semibold">
+                      {activeStylePreset
+                        ? activeStylePreset.label
+                        : instruction.trim()
+                        ? 'Custom Style'
+                        : 'Default Style'}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                  </button>
+                }
+                desktopTrailingSlot={
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsDocumentScannerOpen(true)}
+                      disabled={isGenerating}
+                      className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-lg text-xs font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors disabled:opacity-50 whitespace-nowrap"
+                      title="Import text from PDF, DOCX, TXT, MD, or Image"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Import</span>
+                    </button>
+
+                    <div ref={scriptMoreRef} className="hidden lg:block relative">
+                      <button
+                        type="button"
+                        onClick={() => setIsScriptMoreOpen((prev) => !prev)}
+                        aria-label="More script actions"
+                        aria-haspopup="menu"
+                        aria-expanded={isScriptMoreOpen}
+                        title="Sample script or clear editor"
+                        className={`p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg transition-colors ${
+                          isScriptMoreOpen
+                            ? 'bg-[var(--studio-well)] text-[var(--studio-ink)]'
+                            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)]'
+                        }`}
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+
+                      {isScriptMoreOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 top-full mt-1.5 w-48 p-1 rounded-xl studio-card z-40"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              updateEditorText(DEFAULT_TEXT, true);
+                              setIsScriptMoreOpen(false);
+                            }}
+                            disabled={isGenerating}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--studio-ink)] hover:bg-[var(--studio-well)] transition-colors disabled:opacity-50"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[var(--studio-brass)]" />
+                            <span>Load sample script</span>
+                          </button>
+                          {text.trim().length > 0 && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setUndoDraft(text);
+                                updateEditorText('', false);
+                                setIsScriptMoreOpen(false);
+                              }}
+                              disabled={isGenerating}
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[var(--studio-tally)] hover:bg-[var(--studio-tally)]/10 transition-colors disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Clear script</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                }
+              />
+
+              {/* Spacious Desktop Delivery Style Picker Modal */}
+              <DesktopStyleModal
+                isOpen={isStylePanelOpen}
+                onClose={() => setIsStylePanelOpen(false)}
+                categories={VOICE_STYLE_CATEGORIES}
+                presets={VOICE_STYLE_PRESETS}
+                userPresets={userPrompts}
+                selectedInstruction={instruction}
+                onSelect={setInstruction}
+                onSaveUserPreset={(input: SaveUserPromptInput) => {
+                  const savedId =
+                    input.id || `usr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                  const entry: PresetOption = {
+                    id: savedId,
+                    label: input.label,
+                    category: 'User Prompts',
+                    tooltip: input.tooltip,
+                    prompt: input.prompt,
+                    isUser: true,
+                  };
+                  setUserPrompts((prev) =>
+                    input.id
+                      ? prev.map((p) => (p.id === input.id ? entry : p))
+                      : [entry, ...prev]
+                  );
+                  setInstruction(entry.prompt);
+                }}
+                onDeleteUserPreset={(id: string) => {
+                  setUserPrompts((prev) => prev.filter((p) => p.id !== id));
+                }}
+                disabled={isGenerating}
               />
 
               {/* Compact Optimization Audit Bar (bottom sheet on mobile, collapsible on desktop) */}
@@ -2336,25 +2347,29 @@ export default function App() {
                 </div>
               )}
 
-              {/* Script Text Sheet (internally scrollable) */}
+              {/* Distraction-Free Script Sheet (centered reading measure on desktop) */}
               <div className="flex-1 relative min-h-0 flex flex-col bg-[var(--studio-paper)] overflow-hidden">
                 <div
-                  ref={editorRef}
-                  role="textbox"
-                  aria-multiline="true"
-                  aria-label="Script text editor"
-                  contentEditable={!isGenerating}
-                  onInput={handleInput}
-                  onPaste={handlePaste}
-                  onBlur={saveEditorSelection}
-                  onKeyUp={saveEditorSelection}
-                  onMouseUp={saveEditorSelection}
-                  data-placeholder="Write or paste your script here..."
-                  className={`rich-text-editor flex-1 min-h-0 w-full px-4 py-3 sm:px-6 sm:py-5 text-[15px] sm:text-base leading-[1.7] sm:leading-[1.8] text-[var(--studio-ink)] focus:outline-none overflow-y-auto custom-scrollbar ${
+                  className={`flex-1 min-h-0 w-full overflow-y-auto custom-scrollbar ${
                     isTagView && emotionTagCount > 0 ? 'hidden' : ''
                   }`}
-                  suppressContentEditableWarning={true}
-                />
+                >
+                  <div
+                    ref={editorRef}
+                    role="textbox"
+                    aria-multiline="true"
+                    aria-label="Script text editor"
+                    contentEditable={!isGenerating}
+                    onInput={handleInput}
+                    onPaste={handlePaste}
+                    onBlur={saveEditorSelection}
+                    onKeyUp={saveEditorSelection}
+                    onMouseUp={saveEditorSelection}
+                    data-placeholder="Write or paste your script here..."
+                    className="rich-text-editor min-h-full w-full max-w-[820px] mx-auto px-4 py-4 sm:px-8 sm:py-6 lg:px-10 lg:py-8 text-[15px] sm:text-[16px] leading-[1.75] sm:leading-[1.85] text-[var(--studio-ink)] focus:outline-none"
+                    suppressContentEditableWarning={true}
+                  />
+                </div>
 
                 {/* Quiet inline starter actions shown ONLY when empty on mobile */}
                 {!text.trim() && !isGenerating && (
@@ -2380,19 +2395,21 @@ export default function App() {
 
                 {isTagView && emotionTagCount > 0 && (
                   <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-                    <EmotionTagViewer
-                      text={text}
-                      onRemoveTagAt={handleRemoveTagAt}
-                      onSwitchToEdit={() => {
-                        setIsTagView(false);
-                        setTimeout(() => editorRef.current?.focus(), 0);
-                      }}
-                    />
+                    <div className="max-w-[820px] mx-auto w-full lg:px-6 lg:py-4">
+                      <EmotionTagViewer
+                        text={text}
+                        onRemoveTagAt={handleRemoveTagAt}
+                        onSwitchToEdit={() => {
+                          setIsTagView(false);
+                          setTimeout(() => editorRef.current?.focus(), 0);
+                        }}
+                      />
+                    </div>
                   </div>
                 )}
 
                 {isGenerating && currentSegmentPreview && (
-                  <div className="px-3.5 py-1.5 border-t border-[var(--studio-rule-soft)] bg-[var(--studio-well)]/60 flex items-center gap-2 text-xs pointer-events-none shrink-0 min-w-0">
+                  <div className="px-3.5 lg:px-5 py-1.5 border-t border-[var(--studio-rule-soft)] bg-[var(--studio-rail)] flex items-center gap-2 text-xs pointer-events-none shrink-0 min-w-0">
                     <span className="font-mono font-semibold text-[var(--studio-tally)] tabular-nums whitespace-nowrap shrink-0">
                       Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))}/{Math.max(1, totalChunksCount)}
                     </span>
@@ -2403,8 +2420,8 @@ export default function App() {
                 )}
               </div>
 
-              {/* Footer stats bar — single source of truth for word/duration/char counts */}
-              <div className="px-3 sm:px-4 py-1.5 border-t border-[var(--studio-rule)] bg-[var(--studio-well)]/45 flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--studio-ink-muted)] tabular-nums shrink-0 min-w-0">
+              {/* Footer stats bar — quiet single source of truth */}
+              <div className="px-3 sm:px-5 py-1.5 border-t border-[var(--studio-rule-soft)] bg-[var(--studio-paper)] flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--studio-ink-muted)] tabular-nums shrink-0 min-w-0">
                 <div className="flex items-center gap-x-1.5 sm:gap-x-2 min-w-0 truncate">
                   <span className="sm:hidden shrink-0">{wordCount.toLocaleString()}w</span>
                   <span className="hidden sm:inline shrink-0">{wordCount.toLocaleString()} words</span>
@@ -2501,7 +2518,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-5 py-2 sm:py-2.5">
+          <div className="w-full px-3 sm:px-5 py-2 sm:py-2.5">
             <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2 md:gap-3">
               <div className="flex-1 min-w-0">
                 {status === TTSStatus.SUCCESS && audioUrl ? (
@@ -2663,51 +2680,48 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-3">
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4">
                     <div className="hidden md:flex items-center gap-3 min-w-0 flex-1">
-                      <div className="shrink-0">
-                        <TapeDeckVisualizer
-                          analyser={null}
-                          isActive={false}
-                          isRecording={false}
-                          isDarkMode={isDarkMode}
-                          progress={0}
-                          compact
-                        />
-                      </div>
                       <div className="min-w-0 space-y-0.5">
-                        <p className="text-sm font-semibold text-[var(--studio-ink)] truncate">
-                          {progressMessage || (hasCustomDraft ? 'Ready to generate speech' : 'Studio ready — edit or paste a script')}
+                        <p className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                          {progressMessage || (hasCustomDraft ? 'Ready to generate speech' : 'Paste or import a script to begin')}
                         </p>
                         <p className="text-xs text-[var(--studio-ink-muted)] truncate">
-                          Voice: <strong className="font-semibold text-[var(--studio-ink)]">{selectedVoice}</strong> · {selectedLanguage === 'hi' ? 'Hindi' : selectedLanguage === 'hinglish' ? 'Hinglish' : 'English'}
-                          {activeStylePreset ? ` · ${activeStylePreset.label}` : ''}
+                          {selectedVoice}
+                          <span aria-hidden="true" className="mx-1.5">·</span>
+                          {selectedLanguage === 'hi' ? 'Hindi' : selectedLanguage === 'hinglish' ? 'Hinglish' : 'English'}
+                          {activeStylePreset ? (
+                            <>
+                              <span aria-hidden="true" className="mx-1.5">·</span>
+                              {activeStylePreset.label}
+                            </>
+                          ) : null}
                         </p>
                       </div>
                     </div>
 
-                    {/* Desktop Monitor Live & Save Partial */}
+                    {/* Desktop quiet Live Monitor toggle & Save Partial */}
                     <div className="hidden md:flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         aria-pressed={livePreview}
                         onClick={() => setLivePreview(!livePreview)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl border text-xs font-semibold shadow-xs transition-all active:scale-[0.98] whitespace-nowrap ${
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors active:scale-[0.98] whitespace-nowrap ${
                           livePreview
-                            ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] border-[var(--studio-accent)]/45'
-                            : 'bg-[var(--studio-btn)] text-[var(--studio-ink-muted)] border-[var(--studio-btn-border)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+                            ? 'text-[var(--studio-ink)] bg-[var(--studio-well)]'
+                            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)]/70'
                         }`}
                         title="Stream audio segments live while rendering"
                       >
-                        <Radio className="w-3.5 h-3.5" />
-                        <span>Monitor Live: {livePreview ? 'On' : 'Off'}</span>
+                        <Radio className={`w-3.5 h-3.5 ${livePreview ? 'text-[var(--studio-accent-text)]' : ''}`} />
+                        <span>Live monitor {livePreview ? 'on' : 'off'}</span>
                       </button>
 
                       {pcmChunksRef.current.length > 0 && (
                         <button
                           type="button"
                           onClick={handleDownloadPartial}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-ready-soft)] border border-[var(--studio-ready)]/35 text-[var(--studio-ready)] text-xs font-semibold hover:bg-[var(--studio-ready)]/18 transition-all whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-[var(--studio-ready-soft)] text-[var(--studio-ready)] text-xs font-semibold hover:bg-[var(--studio-ready)]/16 transition-colors whitespace-nowrap"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Save Partial ({processedChunks})</span>

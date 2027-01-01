@@ -12,6 +12,7 @@ import {
 import {
   buildScriptOptimizerSystemPrompt,
   evaluateScriptPreservation,
+  stripLeakedPersonaPrefix,
 } from '../api/_lib/scriptOptimizer.mjs';
 import { IPA_REGEX_SOURCE, isIpaToken, findStraddledIpaStart } from '../utils/ipaUtils.ts';
 
@@ -204,5 +205,39 @@ test('evaluateScriptPreservation blocks dropped verses/words and allows valid Ro
   assert.equal(
     evaluateScriptPreservation(romanHindi, truncatedHindi, { strictExact: false }).passed,
     false
+  );
+});
+
+test('stripLeakedPersonaPrefix strips leaked active style labels without altering genuine script speaker labels', () => {
+  const original = 'Dil-e-be-ishq ra man dil na-goyam.';
+
+  assert.equal(
+    stripLeakedPersonaPrefix(original, 'Singer: [softly] दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।', 'Singer'),
+    '[softly] दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।'
+  );
+  assert.equal(
+    stripLeakedPersonaPrefix(original, 'Singer... दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।', 'Singer'),
+    'दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।'
+  );
+  assert.equal(
+    stripLeakedPersonaPrefix(original, '[singer] [gentle] दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।', 'Singer'),
+    '[gentle] दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।'
+  );
+  assert.equal(
+    stripLeakedPersonaPrefix(original, 'Poetry & Music · Singer:\nदिल-ए-बे-इश्क़ रा मन दिल न-गोयम।', 'Singer'),
+    'दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।'
+  );
+  assert.equal(
+    stripLeakedPersonaPrefix(original, 'Style: Singer\nदिल-ए-बे-इश्क़ रा मन दिल न-गोयम।', 'Singer'),
+    'दिल-ए-बे-इश्क़ रा मन दिल न-गोयम।'
+  );
+  // Genuine user dialogue label must be kept intact
+  assert.equal(
+    stripLeakedPersonaPrefix('Singer: Hello world', 'Singer: [warm] Hello world', 'Singer'),
+    'Singer: [warm] Hello world'
+  );
+  assert.equal(
+    stripLeakedPersonaPrefix('Maya: Hello world', 'Maya: [whisper] Hello world', 'Singer'),
+    'Maya: [whisper] Hello world'
   );
 });

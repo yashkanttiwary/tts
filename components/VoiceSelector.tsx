@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { VoiceOption } from '../types';
-import { Play, Square, Loader2, AlertCircle, Mic, Check } from 'lucide-react';
+import { Play, Square, Loader2, AlertCircle, Check } from 'lucide-react';
 
 interface VoiceSelectorProps {
   voices: VoiceOption[];
@@ -104,23 +104,18 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   return (
     <div className="flex flex-col flex-1 min-h-0 space-y-2.5">
       {/* Section Header */}
-      <div className="flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
-            <Mic className="w-3.5 h-3.5" />
-          </div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono truncate">
-            1 · Voice Cast
-          </h2>
-          <span className="text-xs font-mono text-[var(--studio-ink-muted)] tabular-nums">
-            ({voices.length})
-          </span>
-        </div>
+      <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+        <h2 className="text-[13px] font-semibold text-[var(--studio-ink)] tracking-tight">
+          Voice
+        </h2>
+        <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] tabular-nums">
+          {filteredVoices.length} of {voices.length}
+        </span>
       </div>
 
-      {/* Apple Segmented Gender Filter */}
+      {/* Clean Segmented Gender Filter */}
       <div
-        className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] shrink-0"
+        className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-[var(--studio-well)] shrink-0"
         role="group"
         aria-label="Filter voices by gender"
       >
@@ -131,10 +126,10 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
               key={tab}
               type="button"
               onClick={() => setGenderFilter(tab)}
-              className={`py-1 min-h-[28px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
+              className={`py-1 min-h-[28px] rounded-md text-xs font-medium transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
                 active
-                  ? 'bg-[var(--studio-btn)] text-[var(--studio-ink)] shadow-xs border border-[var(--studio-rule)]'
-                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                  ? 'bg-[var(--studio-paper)] text-[var(--studio-ink)] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               {tab === 'all' ? 'All' : tab}
@@ -146,7 +141,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       {previewError && (
         <div
           role="alert"
-          className="flex items-start gap-2 py-2 px-2.5 rounded-xl bg-[var(--studio-tally)]/10 border border-[var(--studio-tally)]/25 text-xs text-[var(--studio-tally)] shrink-0"
+          className="flex items-start gap-2 py-2 px-2.5 rounded-lg bg-[var(--studio-tally)]/10 text-xs text-[var(--studio-tally)] shrink-0"
         >
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span className="flex-1">{previewError}</span>
@@ -154,7 +149,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       )}
 
       <div
-        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5"
+        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-0.5 -mx-1 px-1"
         role="radiogroup"
         aria-label="Voice Persona"
       >
@@ -166,10 +161,10 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
           return (
             <div
               key={voice.name}
-              className={`flex items-center justify-between gap-2 p-1.5 rounded-xl border transition-all ${
+              className={`group flex items-center justify-between gap-2 px-2 py-1 rounded-lg transition-colors ${
                 isSelected
-                  ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/60'
-                  : 'bg-[var(--studio-well)]/45 border-[var(--studio-rule)] hover:border-[var(--studio-btn-border)] hover:bg-[var(--studio-well)]'
+                  ? 'bg-[var(--studio-accent-soft)]'
+                  : 'hover:bg-[var(--studio-well)]/75'
               } ${disabled ? 'opacity-60' : ''}`}
             >
               <button
@@ -178,11 +173,11 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 aria-checked={isSelected}
                 disabled={disabled}
                 onClick={() => onSelect(voice.name)}
-                className="flex-1 min-w-0 min-h-[42px] flex flex-col justify-center text-left pl-2 pr-1 py-0.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:cursor-not-allowed"
+                className="flex-1 min-w-0 min-h-[40px] flex flex-col justify-center text-left py-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:cursor-not-allowed"
               >
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
-                    className={`text-sm font-semibold truncate ${
+                    className={`text-[13px] font-semibold truncate ${
                       isSelected ? 'text-[var(--studio-accent-text)]' : 'text-[var(--studio-ink)]'
                     }`}
                   >
@@ -191,11 +186,11 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                   {isSelected && (
                     <Check className="w-3.5 h-3.5 text-[var(--studio-accent-text)] shrink-0" />
                   )}
-                  <span className="ml-auto text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    {voice.gender}
+                  <span className="ml-auto text-[11px] text-[var(--studio-ink-muted)] shrink-0">
+                    {voice.gender === 'Female' ? 'F' : 'M'}
                   </span>
                 </div>
-                <p className="text-xs text-[var(--studio-ink-muted)] truncate leading-snug">
+                <p className="text-[11.5px] text-[var(--studio-ink-muted)] truncate leading-snug">
                   {voice.style}
                 </p>
               </button>
@@ -207,12 +202,12 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 aria-label={isPlaying ? `Stop ${voice.name} preview` : `Preview ${voice.name} voice`}
                 aria-pressed={isPlaying}
                 title={isPlaying ? `Stop ${voice.name} preview` : `Play ${voice.name} preview`}
-                className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center border shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:opacity-40 disabled:cursor-not-allowed ${
+                className={`w-8 h-8 rounded-full shrink-0 flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:opacity-40 disabled:cursor-not-allowed ${
                   isPlaying || isLoading
-                    ? 'bg-[var(--studio-tally-bg)] border-[var(--studio-tally-bg)] text-white'
+                    ? 'bg-[var(--studio-tally-bg)] text-white shadow-xs'
                     : isSelected
-                    ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white hover:bg-[var(--studio-accent-hover)]'
-                    : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-accent-text)]'
+                    ? 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent)] hover:text-white'
+                    : 'text-[var(--studio-ink-muted)] hover:bg-[var(--studio-paper)] hover:text-[var(--studio-ink)] hover:shadow-xs lg:opacity-65 lg:group-hover:opacity-100 lg:focus-visible:opacity-100'
                 }`}
               >
                 {isLoading ? (

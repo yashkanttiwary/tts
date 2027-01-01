@@ -1,5 +1,4 @@
 import React from 'react';
-import { Globe } from 'lucide-react';
 
 interface LanguageSelectorProps {
   selectedLanguage: string;
@@ -20,17 +19,12 @@ const LanguageSelector: React.FC<LanguageSelectorProps> = ({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <div className="w-6 h-6 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
-          <Globe className="w-3.5 h-3.5" />
-        </div>
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono">
-          Language
-        </h2>
-      </div>
+      <h2 className="text-[12px] font-medium text-[var(--studio-ink-muted)] px-1">
+        Language
+      </h2>
 
       <div
-        className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+        className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-[var(--studio-well)]"
         role="radiogroup"
         aria-label="Speech language"
       >
@@ -44,17 +38,15 @@ const LanguageSelector: React.FC<LanguageSelectorProps> = ({
               aria-checked={isSelected}
               onClick={() => onSelect(opt.id)}
               disabled={disabled}
-              className={`px-1 py-1.5 min-h-[38px] rounded-lg transition-all text-center flex flex-col items-center justify-center active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
+              title={`${opt.label} (${opt.sub})`}
+              className={`px-1 py-1.5 min-h-[32px] rounded-md transition-all text-center flex items-center justify-center active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] ${
                 isSelected
-                  ? 'bg-[var(--studio-btn)] border border-[var(--studio-rule)] shadow-xs text-[var(--studio-accent-text)]'
-                  : 'border border-transparent text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  ? 'bg-[var(--studio-paper)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] text-[var(--studio-ink)] font-semibold'
+                  : 'text-[var(--studio-ink-muted)] font-medium hover:text-[var(--studio-ink)]'
               } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
             >
-              <span className="text-xs font-semibold truncate w-full leading-tight">
+              <span className="text-xs truncate w-full leading-tight">
                 {opt.label}
-              </span>
-              <span className="text-[10px] text-[var(--studio-ink-muted)] truncate w-full leading-tight mt-0.5">
-                {opt.sub}
               </span>
             </button>
           );

@@ -70,6 +70,10 @@ interface EmotionToolbarProps {
   pitchExpression: PitchExpressionLevel;
   onPitchExpressionChange: (level: PitchExpressionLevel) => void;
   disabled?: boolean;
+  desktopLeadingSlot?: React.ReactNode;
+  desktopTrailingSlot?: React.ReactNode;
+  closeDrawersSignal?: number;
+  onDrawerOpen?: () => void;
 }
 
 const INTENSITY_OPTIONS: { value: EmotionIntensity; label: string }[] = [
@@ -129,6 +133,10 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   pitchExpression,
   onPitchExpressionChange,
   disabled = false,
+  desktopLeadingSlot,
+  desktopTrailingSlot,
+  closeDrawersSignal = 0,
+  onDrawerOpen,
 }) => {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
@@ -136,6 +144,13 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [customTagInput, setCustomTagInput] = useState('');
   const [saveToLibrary, setSaveToLibrary] = useState(true);
+
+  useEffect(() => {
+    if (closeDrawersSignal > 0) {
+      setIsPaletteOpen(false);
+      setIsOptionsOpen(false);
+    }
+  }, [closeDrawersSignal]);
 
   useEffect(() => {
     if (!isPaletteOpen && !isOptionsOpen) return;
@@ -148,10 +163,6 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isPaletteOpen, isOptionsOpen]);
-
-  const densityLabel = INTENSITY_OPTIONS.find((o) => o.value === intensity)?.label || 'Expressive';
-  const pitchLabel = PITCH_OPTIONS.find((o) => o.value === pitchExpression)?.label || 'Dramatic';
-  const contractLabel = optimizeTagMode === 'flexible' ? 'Flexible' : '6-Tag';
 
   const customTagItems: EmotionTagItem[] = useMemo(
     () =>
@@ -521,16 +532,22 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
 
   return (
     <div
-      className="border-b border-[var(--studio-rule-soft)] bg-[var(--studio-paper)] px-2.5 sm:px-4 py-1.5 sm:py-2 space-y-2 shrink-0"
+      className="border-b border-[var(--studio-rule)] bg-[var(--studio-paper)] px-2.5 sm:px-4 lg:px-5 py-1.5 sm:py-2 space-y-2 shrink-0"
       aria-label="Emotion Direction Controls"
     >
-      {/* Primary Workflow Bar: crisp 1-row app toolbar on mobile, relaxed inline row on desktop */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+      {/* Primary Workflow Bar: crisp 1-row app toolbar on mobile, single unified calm bar on desktop */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
         <div
           className={`grid ${
             tagCount > 0 ? 'grid-cols-5' : 'grid-cols-4'
-          } sm:flex sm:flex-wrap sm:items-center gap-1 sm:gap-1.5 min-w-0 flex-1`}
+          } sm:flex sm:items-center gap-1 sm:gap-1 min-w-0 flex-1`}
         >
+          {desktopLeadingSlot && (
+            <div className="hidden lg:flex items-center gap-1.5 shrink-0 pr-2 mr-1 border-r border-[var(--studio-rule)]">
+              {desktopLeadingSlot}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={isOptimizing && onCancelOptimize ? onCancelOptimize : onOptimizeScript}
@@ -540,7 +557,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 ? 'Cancel script optimization'
                 : 'Clean and prepare your script for TTS (Hindi/Hinglish, selective /IPA/, and natural delivery cues)'
             }
-            className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap sm:shrink-0"
+            className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2.5 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-xl lg:rounded-lg text-[10px] sm:text-xs font-semibold bg-[var(--studio-accent)] lg:bg-[var(--studio-accent-soft)] hover:bg-[var(--studio-accent-hover)] lg:hover:bg-[var(--studio-accent)]/15 text-[var(--studio-accent-ink)] lg:text-[var(--studio-accent-text)] shadow-xs lg:shadow-none transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap sm:shrink-0"
           >
             {isOptimizing ? (
               <>
@@ -566,7 +583,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 ? 'Cancel emotion directing'
                 : `Automatically add [emotion] cues matched to ${activeCharacterLabel}`
             }
-            className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-accent)]/45 text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap sm:shrink-0"
+            className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2.5 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-xl lg:rounded-lg text-[10px] sm:text-xs font-semibold lg:font-medium bg-[var(--studio-btn)] lg:bg-transparent border border-[var(--studio-accent)]/45 lg:border-transparent text-[var(--studio-accent-text)] lg:text-[var(--studio-ink)] hover:bg-[var(--studio-accent-soft)] lg:hover:bg-[var(--studio-well)] shadow-xs lg:shadow-none transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap sm:shrink-0"
           >
             {isTagging ? (
               <>
@@ -576,9 +593,9 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
               </>
             ) : (
               <>
-                <Wand2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <Wand2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 lg:text-[var(--studio-ink-muted)]" />
                 <span className="sm:hidden">{tagCount > 0 ? 'Re-tag' : 'Auto Cues'}</span>
-                <span className="hidden sm:inline">{tagCount > 0 ? 'Re-tag Cues' : 'Auto Cues'}</span>
+                <span className="hidden sm:inline">{tagCount > 0 ? 'Re-tag' : 'Auto Cues'}</span>
               </>
             )}
           </button>
@@ -588,19 +605,22 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
             onClick={() => {
               setIsPaletteOpen((prev) => {
                 const next = !prev;
-                if (next) setIsOptionsOpen(false);
+                if (next) {
+                  setIsOptionsOpen(false);
+                  onDrawerOpen?.();
+                }
                 return next;
               });
             }}
             disabled={disabled}
             aria-expanded={isPaletteOpen}
-            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap sm:shrink-0 disabled:opacity-50 ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2.5 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-xl lg:rounded-lg text-[10px] sm:text-xs font-semibold lg:font-medium border lg:border-transparent shadow-xs lg:shadow-none transition-all active:scale-[0.98] whitespace-nowrap sm:shrink-0 disabled:opacity-50 ${
               isPaletteOpen
-                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+                ? 'bg-[var(--studio-accent)] lg:bg-[var(--studio-accent-soft)] border-[var(--studio-accent)] lg:border-transparent text-white lg:text-[var(--studio-accent-text)]'
+                : 'bg-[var(--studio-btn)] lg:bg-transparent border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] lg:hover:bg-[var(--studio-well)]'
             }`}
           >
-            <Tag className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <Tag className={`w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 ${isPaletteOpen ? '' : 'lg:text-[var(--studio-ink-muted)]'}`} />
             <span className="sm:hidden">Cue</span>
             <span className="hidden sm:inline">Insert Cue</span>
           </button>
@@ -610,10 +630,10 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
               type="button"
               onClick={onToggleTagView}
               disabled={disabled}
-              className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap sm:shrink-0 disabled:opacity-50 ${
+              className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-2.5 py-1.5 min-h-[44px] sm:min-h-[32px] rounded-xl lg:rounded-lg text-[10px] sm:text-xs font-semibold lg:font-medium border lg:border-transparent shadow-xs lg:shadow-none transition-all active:scale-[0.98] whitespace-nowrap sm:shrink-0 disabled:opacity-50 ${
                 isTagView
-                  ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
-                  : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+                  ? 'bg-[var(--studio-accent)] lg:bg-[var(--studio-accent-soft)] text-white lg:text-[var(--studio-accent-text)] border-[var(--studio-accent)] lg:border-transparent'
+                  : 'bg-[var(--studio-btn)] lg:bg-transparent border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] lg:hover:bg-[var(--studio-well)]'
               }`}
             >
               {isTagView ? (
@@ -626,7 +646,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 <>
                   <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span className="sm:hidden">Cues ({tagCount})</span>
-                  <span className="hidden sm:inline">View Cues ({tagCount})</span>
+                  <span className="hidden sm:inline">Cues ({tagCount})</span>
                 </>
               )}
             </button>
@@ -656,38 +676,40 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
           </button>
         </div>
 
-        {/* Desktop right-aligned Options Disclosure */}
-        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+        {/* Desktop right-aligned Quiet Utility Controls */}
+        <div className="hidden sm:flex items-center gap-1 shrink-0">
+          {desktopTrailingSlot}
           <button
             type="button"
             onClick={() => {
               setIsOptionsOpen((prev) => {
                 const next = !prev;
-                if (next) setIsPaletteOpen(false);
+                if (next) {
+                  setIsPaletteOpen(false);
+                  onDrawerOpen?.();
+                }
                 return next;
               });
             }}
             disabled={disabled}
             aria-expanded={isOptionsOpen}
             aria-label="Toggle cue and optimization options"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap disabled:opacity-50 ${
+            title={`Options: ${optimizeTagMode === 'flexible' ? 'Flexible' : '6-Tag'} · ${intensity} · ${pitchExpression} pitch`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] rounded-lg text-xs font-medium transition-all active:scale-[0.98] whitespace-nowrap disabled:opacity-50 ${
               isOptionsOpen
-                ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/50 text-[var(--studio-accent-text)]'
-                : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+                ? 'bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)]'
+                : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)]'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Options</span>
-            <span className="hidden xl:inline font-mono text-[11px] font-medium text-[var(--studio-ink-muted)] pl-1 border-l border-[var(--studio-rule)]">
-              {contractLabel} · {densityLabel} · {pitchLabel}
-            </span>
           </button>
         </div>
       </div>
 
       {/* Desktop Inline Options Drawer */}
       {isOptionsOpen && (
-        <div className="hidden sm:block p-3 rounded-xl bg-[var(--studio-well)]/65 border border-[var(--studio-rule)]">
+        <div className="hidden sm:block p-3.5 rounded-xl bg-[var(--studio-well)]/60">
           {renderOptionsContent()}
         </div>
       )}
@@ -773,7 +795,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
 
       {/* Desktop Inline Cue Library Drawer */}
       {isPaletteOpen && (
-        <div className="hidden sm:block rounded-xl bg-[var(--studio-well)]/65 p-3 border border-[var(--studio-rule)]">
+        <div className="hidden sm:block rounded-xl bg-[var(--studio-well)]/60 p-3.5">
           {renderPaletteContent(false)}
         </div>
       )}
