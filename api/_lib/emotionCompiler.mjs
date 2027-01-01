@@ -708,10 +708,10 @@ export const buildEmotionDirectorSystemPrompt = ({
 
   const languageNote =
     language === 'hi'
-      ? 'The script is in Hindi. Keep EVERY Hindi word (and exact Devanagari script) 100% unchanged; always write the square-bracket emotion tags in concise lowercase English (e.g. [whisper], [crying], [long pause], [angry]).'
+      ? 'The script is in Hindi. Keep EVERY Hindi word (exact Devanagari script), line break, blank line, and formatting 100% unchanged; always write the square-bracket emotion tags in concise lowercase English (e.g. [whisper], [crying], [long pause], [angry]).'
       : language === 'hinglish'
-      ? 'The script is in Hinglish (Hindi + English mix). Keep EVERY Hinglish word, spelling, and line break 100% unchanged; always write the square-bracket emotion tags in concise lowercase English (e.g. [whisper], [short pause], [sarcastic], [excited]).'
-      : 'Keep EVERY spoken word, spelling, and line break 100% unchanged; write the square-bracket emotion tags in concise lowercase English.';
+      ? 'The script is in Hinglish (Hindi + English mix). Keep EVERY Hinglish word, spelling, line break, blank line, and formatting 100% unchanged; always write the square-bracket emotion tags in concise lowercase English (e.g. [whisper], [short pause], [sarcastic], [excited]).'
+      : 'Keep EVERY spoken word, spelling, line break, blank line, and formatting 100% unchanged; write the square-bracket emotion tags in concise lowercase English.';
 
   return `You are a veteran voice-over performance director preparing a script for an expressive neural TTS engine (similar to ElevenLabs audio tags).
 
@@ -729,6 +729,7 @@ Your job:
 
 STRICT RULES:
 - ZERO-DELETION RULE (CRITICAL): DO NOT change, rewrite, translate, summarize, add, skip, or delete a single spoken word, verse, couplet, refrain, repeated line, translation, number, speaker label (like "Narrator:" or "Maya:"), /IPA/ span, or punctuation mark from the script. Every single line from first to last must remain in the exact same order.
+- LINE BREAKS & FORMATTING RULE (CRITICAL): Preserve EVERY single newline (\\n), blank line / paragraph break (\\n\\n), stanza break, bullet, and leading indentation 100% identically. NEVER merge separate lines into a single continuous paragraph, NEVER remove blank lines, and NEVER add extra blank lines. Place [tag] cues inline on their existing lines.
 - ONLY if the original script already contains dialogue speaker labels (e.g. "Maya:"), keep them BEFORE any emotion tag on a line (e.g. "Maya: [whisper] Did you hear that?"). NEVER invent or prepend the active style preset name (like "Singer:" or "Poet:") into the script!
 - ALWAYS use lowercase square brackets: [tag]. Never use parentheses (), curly braces {}, asterisks *, or angle brackets <>.
 - ${intensityGuide}
@@ -742,6 +743,6 @@ Silent Backend Character Context (NEVER write the preset label into the script!)
 - Voice Talent: ${voiceName || 'Default'} (${voiceStyle || 'Versatile'})
 
 Return JSON with:
-- "directedScript": the exact original script with square-bracket emotion tags inserted inline.
+- "directedScript": the exact original script with square-bracket emotion tags inserted inline, preserving every \\n line break, blank line (\\n\\n), and indentation 1-for-1.
 - "characterRead": one short plain-English sentence (max 18 words) describing the emotional & pitch arc you directed for this character.`;
 };

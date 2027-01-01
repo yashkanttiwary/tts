@@ -83,6 +83,8 @@ import { getCachedVoicePreview, setCachedVoicePreview } from './utils/previewCac
 const MAX_CHARS = 500000;
 const CHUNK_SIZE = 3000;
 
+const normalizeLineBreaks = (value: string): string => value.replace(/\r\n?/g, '\n');
+
 const STORAGE_KEYS = {
   API_KEYS: 'gemini_api_keys',
   API_KEYS_SESSION: 'gemini_api_keys_session',
@@ -725,8 +727,8 @@ export default function App() {
 
   // Sync editor content on initial mount
   useEffect(() => {
-    if (editorRef.current && editorRef.current.innerText !== text) {
-      editorRef.current.innerText = text;
+    if (editorRef.current && normalizeLineBreaks(editorRef.current.innerText) !== normalizeLineBreaks(text)) {
+      editorRef.current.innerText = normalizeLineBreaks(text);
     }
   }, []);
 
@@ -754,11 +756,12 @@ export default function App() {
 
   const updateEditorText = useCallback(
     (nextText: string, clearUndo = false, preserveOptimization = false) => {
-      const clamped = nextText.length > MAX_CHARS ? nextText.slice(0, MAX_CHARS) : nextText;
-      if (nextText.length > MAX_CHARS) {
+      const normalized = normalizeLineBreaks(nextText);
+      const clamped = normalized.length > MAX_CHARS ? normalized.slice(0, MAX_CHARS) : normalized;
+      if (normalized.length > MAX_CHARS) {
         setError(`Script trimmed to the maximum ${MAX_CHARS.toLocaleString()} characters.`);
       }
-      if (editorRef.current && editorRef.current.innerText !== clamped) {
+      if (editorRef.current && normalizeLineBreaks(editorRef.current.innerText) !== clamped) {
         editorRef.current.innerText = clamped;
       }
       setText(clamped);
@@ -776,9 +779,20 @@ export default function App() {
     [detectedSpeakers.length]
   );
 
+  const getEditorText = useCallback((): string => {
+    // When EmotionTagViewer is active, editorRef is display:none and innerText collapses <br> line breaks.
+    if (isTagView && countEmotionTags(text) > 0) {
+      return normalizeLineBreaks(text);
+    }
+    if (editorRef.current) {
+      return normalizeLineBreaks(editorRef.current.innerText);
+    }
+    return normalizeLineBreaks(text);
+  }, [isTagView, text]);
+
   const handleInput = () => {
     if (editorRef.current) {
-      const raw = editorRef.current.innerText;
+      const raw = normalizeLineBreaks(editorRef.current.innerText);
       if (raw.length > MAX_CHARS) {
         const sliced = raw.slice(0, MAX_CHARS);
         editorRef.current.innerText = sliced;
@@ -797,13 +811,13 @@ export default function App() {
     }
   };
 
-  // Safe plain-text paste sanitization so external HTML never injects hidden nodes
+  // Safe plain-text paste sanitization so external HTML never injects hidden nodes while preserving exact line breaks
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const plain = e.clipboardData.getData('text/plain');
+    const plain = normalizeLineBreaks(e.clipboardData.getData('text/plain'));
     if (!plain) return;
 
-    const currentLen = editorRef.current?.innerText.length || 0;
+    const currentLen = editorRef.current ? normalizeLineBreaks(editorRef.current.innerText).length : 0;
     const allowed = MAX_CHARS - currentLen;
     if (allowed <= 0) {
       setError(`Maximum script length of ${MAX_CHARS.toLocaleString()} characters reached.`);
@@ -822,7 +836,7 @@ export default function App() {
       selection.removeAllRanges();
       selection.addRange(range);
     } else if (editorRef.current) {
-      editorRef.current.innerText += insertText;
+      editorRef.current.innerText = `${normalizeLineBreaks(editorRef.current.innerText)}${insertText}`;
     }
 
     handleInput();
@@ -929,8 +943,8 @@ export default function App() {
   };
 
   const handleAutoTagEmotions = async () => {
-    const currentText = (editorRef.current?.innerText ?? text).trim();
-    if (!currentText) {
+    const currentText = getEditorText().replace(/^\n+|\n+$/g, '');
+    if (!currentText.trim()) {
       setError('Enter or import a script first before adding emotions.');
       return;
     }
@@ -995,8 +1009,8 @@ export default function App() {
   };
 
   const handleOptimizeScript = async () => {
-    const currentText = (editorRef.current?.innerText ?? text).trim();
-    if (!currentText) {
+    const currentText = getEditorText().replace(/^\n+|\n+$/g, '');
+    if (!currentText.trim()) {
       setError('Enter or import a script first before optimizing.');
       return;
     }
@@ -1324,8 +1338,8 @@ export default function App() {
   };
 
   const handleDetectSpeakers = async (): Promise<SpeakerSegment[] | null> => {
-    const currentText = (editorRef.current?.innerText ?? text).trim();
-    if (!currentText) {
+    const currentText = getEditorText().replace(/^\n+|\n+$/g, '');
+    if (!currentText.trim()) {
       setError('Please enter or import some text before detecting speakers.');
       return null;
     }
@@ -1424,8 +1438,8 @@ export default function App() {
       return;
     }
 
-    const currentText = (editorRef.current?.innerText ?? text).trim();
-    if (!currentText) {
+    const currentText = getEditorText().replace(/^\n+|\n+$/g, '');
+    if (!currentText.trim()) {
       setError('Enter or import some text first.');
       return;
     }

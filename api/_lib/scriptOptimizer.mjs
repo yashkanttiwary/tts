@@ -18,15 +18,222 @@ export const extractBracketTags = (text) => {
   return matches;
 };
 
+export const normalizeLineBreaks = (text) =>
+  typeof text === 'string' ? text.replace(/\r\n?/g, '\n') : '';
+
+const META_PREFIX_LINE_RE =
+  /^\s*(?:script\s*=|rid\s*:|visual\s*:|super\s*:|thumbnail\s*:|b-?roll\s*:|editor\s*note\s*:)/i;
+
 const stripTagsLocally = (text) =>
   typeof text === 'string'
-    ? text
+    ? normalizeLineBreaks(text)
         .replace(/[^\S\r\n]*\[[^\]\r\n]{1,48}\][^\S\r\n]*/g, ' ')
         .replace(/[ \t]{2,}/g, ' ')
         .replace(/[ \t]+\n/g, '\n')
         .replace(/\n[ \t]+/g, '\n')
         .trim()
     : '';
+
+const normalizeLinesForStrictParity = (text) =>
+  stripTagsLocally(text)
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .trim();
+
+const countBlankLinesInside = (text) => {
+  const lines = normalizeLineBreaks(text).trim().split('\n');
+  let count = 0;
+  for (const line of lines) {
+    if (line.trim() === '') count++;
+  }
+  return count;
+};
+
+const preserveLeadingIndent = (originalLine, candidateLine) => {
+  const indentMatch = typeof originalLine === 'string' ? originalLine.match(/^[ \t]+/) : null;
+  if (!indentMatch) return candidateLine;
+  const trimmed = candidateLine.replace(/^[ \t]+/, '');
+  return trimmed ? `${indentMatch[0]}${trimmed}` : '';
+};
+
+/**
+ * Deterministically assembles voTtsFinal from an LLM-returned array of per-line strings,
+ * preserving every original line break, blank paragraph/stanza line, and leading indentation.
+ */
+export const assembleOptimizedLines = (voOriginal, voTtsLines, fallbackFinal = '') => {
+  const origNorm = normalizeLineBreaks(voOriginal).replace(/^\n+|\n+$/g, '');
+  const origLines = origNorm.split('\n');
+  const origNonEmptyIndices = [];
+  for (let i = 0; i < origLines.length; i++) {
+    if (origLines[i].trim().length > 0) origNonEmptyIndices.push(i);
+  }
+
+  if (Array.isArray(voTtsLines) && voTtsLines.length > 0) {
+    const cleanedItems = voTtsLines.map((item) =>
+      typeof item === 'string' ? normalizeLineBreaks(item).replace(/<\/?VO_ORIGINAL>/gi, '') : ''
+    );
+
+    // Case 1: Exact 1-to-1 line count match (including blank lines)
+    if (cleanedItems.length === origLines.length) {
+      return cleanedItems
+        .map((line, i) => {
+          if (origLines[i].trim() === '' && stripTagsLocally(line).trim() === '') {
+            return '';
+          }
+          const singleLine = line.replace(/\n+/g, ' ').replace(/[ \t]{2,}/g, ' ').trim();
+          return preserveLeadingIndent(origLines[i], singleLine);
+        })
+        .join('\n')
+        .replace(/^\n+|\n+$/g, '');
+    }
+
+    // Case 2: Model kept every non-empty line in order but dropped blank-line "" entries
+    const candNonEmpty = cleanedItems
+      .map((line) => line.replace(/\n+/g, ' ').replace(/[ \t]{2,}/g, ' ').trim())
+      .filter((line) => line.length > 0);
+    if (origNonEmptyIndices.length > 0 && candNonEmpty.length === origNonEmptyIndices.length) {
+      const rebuilt = new Array(origLines.length).fill('');
+      for (let k = 0; k < origNonEmptyIndices.length; k++) {
+        const slot = origNonEmptyIndices[k];
+        rebuilt[slot] = preserveLeadingIndent(origLines[slot], candNonEmpty[k]);
+      }
+      return rebuilt.join('\n').replace(/^\n+|\n+$/g, '');
+    }
+
+    // Case 3: Length mismatch — join as-is so evaluateScriptPreservation can validate/repair
+    const joined = cleanedItems.join('\n').replace(/^\n+|\n+$/g, '');
+    if (joined.trim()) return joined;
+  }
+
+  if (typeof fallbackFinal === 'string' && fallbackFinal.trim()) {
+    return normalizeLineBreaks(fallbackFinal).replace(/<\/?VO_ORIGINAL>/gi, '').replace(/^\n+|\n+$/g, '');
+  }
+  return '';
+};
+
+/**
+ * Deterministically restores the exact original line breaks, blank lines, and indentation
+ * onto a tagged script whenever the spoken characters match 100% identically.
+ */
+export const restoreOriginalLineBreaks = (original, candidate) => {
+  if (typeof original !== 'string' || typeof candidate !== 'string') return candidate;
+  const origNorm = normalizeLineBreaks(original).replace(/^\n+|\n+$/g, '');
+  const candNorm = normalizeLineBreaks(candidate).replace(/^\n+|\n+$/g, '');
+  if (!origNorm || !candNorm) return candidate;
+
+  const origLines = origNorm.split('\n');
+  const origCompact = origLines.map((l) => l.replace(/\s+/g, '')).join('');
+  if (!origCompact) return candidate;
+
+  // Tokenize candidate into [tag], whitespace runs, and non-whitespace spoken chars
+  const tokens = [];
+  const tagRe = /\[[^\]\r\n]{1,48}\]/g;
+  let pos = 0;
+  let m;
+  while ((m = tagRe.exec(candNorm)) !== null) {
+    if (m.index > pos) {
+      const seg = candNorm.slice(pos, m.index);
+      for (const part of seg.matchAll(/\s+|\S/g)) {
+        const v = part[0];
+        tokens.push({ type: /\s/.test(v[0]) ? 'ws' : 'char', value: v });
+      }
+    }
+    tokens.push({ type: 'tag', value: m[0] });
+    pos = tagRe.lastIndex;
+  }
+  if (pos < candNorm.length) {
+    const seg = candNorm.slice(pos);
+    for (const part of seg.matchAll(/\s+|\S/g)) {
+      const v = part[0];
+      tokens.push({ type: /\s/.test(v[0]) ? 'ws' : 'char', value: v });
+    }
+  }
+
+  const candCompact = tokens
+    .filter((t) => t.type === 'char')
+    .map((t) => t.value)
+    .join('');
+  if (candCompact !== origCompact) {
+    return candNorm;
+  }
+
+  const lastNonEmptyIdx = origLines.reduce((acc, l, idx) => (l.trim() ? idx : acc), -1);
+  const outLines = [];
+  let cursor = 0;
+
+  for (let i = 0; i < origLines.length; i++) {
+    const origLine = origLines[i];
+    const targetCompact = origLine.replace(/\s+/g, '');
+    if (targetCompact.length === 0) {
+      outLines.push('');
+      continue;
+    }
+
+    const indent = (origLine.match(/^[ \t]*/) || [''])[0];
+    let matched = 0;
+    let lineText = '';
+
+    // Consume any leading tags/whitespace belonging to the start of this line
+    while (cursor < tokens.length && tokens[cursor].type !== 'char') {
+      const tok = tokens[cursor++];
+      if (tok.type === 'tag') {
+        lineText += `${lineText && !/\s$/.test(lineText) ? ' ' : ''}${tok.value}`;
+      } else if (lineText && !/\s$/.test(lineText)) {
+        lineText += ' ';
+      }
+    }
+
+    // Consume spoken chars (and inline tags/spaces) until this line's exact content is matched
+    while (cursor < tokens.length && matched < targetCompact.length) {
+      const tok = tokens[cursor++];
+      if (tok.type === 'char') {
+        lineText += tok.value;
+        matched++;
+      } else if (tok.type === 'tag') {
+        lineText += `${lineText && !/\s$/.test(lineText) ? ' ' : ''}${tok.value}`;
+      } else if (lineText && !/\s$/.test(lineText)) {
+        lineText += ' ';
+      }
+    }
+
+    if (i === lastNonEmptyIdx) {
+      // Attach all remaining trailing tags (e.g. [relaxed] [ending]) to the last line
+      while (cursor < tokens.length) {
+        const tok = tokens[cursor++];
+        if (tok.type === 'tag') {
+          lineText += `${lineText && !/\s$/.test(lineText) ? ' ' : ''}${tok.value}`;
+        }
+      }
+    } else {
+      // If the candidate explicitly had tags followed by a newline right here, keep those tags on this line
+      let look = cursor;
+      let sawTag = false;
+      let sawNewline = false;
+      while (look < tokens.length && tokens[look].type !== 'char') {
+        if (tokens[look].type === 'tag') sawTag = true;
+        if (tokens[look].type === 'ws' && tokens[look].value.includes('\n')) {
+          sawNewline = true;
+          break;
+        }
+        look++;
+      }
+      if (sawTag && sawNewline) {
+        while (cursor < look) {
+          const tok = tokens[cursor++];
+          if (tok.type === 'tag') {
+            lineText += `${lineText && !/\s$/.test(lineText) ? ' ' : ''}${tok.value}`;
+          }
+        }
+      }
+    }
+
+    const cleanedLine = lineText.replace(/[ \t]{2,}/g, ' ').trim();
+    outLines.push(`${indent}${cleanedLine}`);
+  }
+
+  return outLines.join('\n');
+};
 
 export const countSpokenWords = (text) => {
   const cleaned = stripTagsLocally(text);
@@ -64,7 +271,8 @@ export const stripLeakedPersonaPrefix = (original, candidate, characterLabel = '
   // Preserve any valid leading performance tags like "[softly] " while checking what follows
   const leadingTagsMatch = out.match(/^((?:\[[^\]\r\n]{1,48}\]\s*)*)/);
   const leadingTags = leadingTagsMatch ? leadingTagsMatch[1] : '';
-  let body = out.slice(leadingTags.length);
+  const initialBody = out.slice(leadingTags.length);
+  let body = initialBody;
 
   // 1) Strip explicit header labels like "Style: Singer\n", "Character Preset: Poet\n", "Voice: Shayar:"
   const headerRe = new RegExp(
@@ -94,6 +302,11 @@ export const stripLeakedPersonaPrefix = (original, candidate, characterLabel = '
     cleanedLeadingTags = cleanedLeadingTags.replace(bracketLabelRe, '');
   }
 
+  // If no persona prefix was leaked, return candidate untouched to preserve leading indentation/formatting.
+  if (body === initialBody && cleanedLeadingTags === leadingTags) {
+    return candidate;
+  }
+
   return `${cleanedLeadingTags}${body}`.trim();
 };
 
@@ -115,18 +328,24 @@ export const evaluateScriptPreservation = (original, candidate, options = {}) =>
   const origChars = origFlat.replace(/\s+/g, '').length;
   const candChars = candFlat.replace(/\s+/g, '').length;
 
-  const origLines = origRaw
-    .split(/\r?\n/)
+  const origLineList = origRaw
+    .split('\n')
     .map((l) => l.trim())
-    .filter(Boolean).length;
+    .filter(Boolean);
+  const origLines = origLineList.length;
+  const effectiveOrigLines = origLineList.filter((l) => !META_PREFIX_LINE_RE.test(l)).length;
   const candLines = candRaw
-    .split(/\r?\n/)
+    .split('\n')
     .map((l) => l.trim())
     .filter(Boolean).length;
+
+  const origBlankLines = countBlankLinesInside(origRaw);
+  const candBlankLines = countBlankLinesInside(candRaw);
 
   const wordRatio = origWords > 0 ? candWords / origWords : 1;
   const charRatio = origChars > 0 ? candChars / origChars : 1;
   const issues = [];
+  let lineBreaksPreserved = true;
 
   if (!candFlat && origFlat) {
     issues.push('Returned script is empty.');
@@ -138,30 +357,44 @@ export const evaluateScriptPreservation = (original, candidate, options = {}) =>
       candWords,
       origLines,
       candLines,
+      origBlankLines,
+      candBlankLines,
+      lineBreaksPreserved: false,
       issues,
     };
   }
 
   if (strictExact) {
+    const origNormLines = normalizeLinesForStrictParity(original);
+    const candNormLines = normalizeLinesForStrictParity(candidate);
     if (origFlat !== candFlat) {
       issues.push(
         `Spoken text changed or dropped content (original: ${origWords} words, returned: ${candWords} words).`
       );
     }
+    if (origNormLines !== candNormLines) {
+      lineBreaksPreserved = false;
+      issues.push(
+        `Line breaks or paragraph spacing changed (original: ${origLines} lines / ${origBlankLines} blank, returned: ${candLines} lines / ${candBlankLines} blank).`
+      );
+    }
     return {
-      passed: origFlat === candFlat,
+      passed: origFlat === candFlat && origNormLines === candNormLines,
       wordRatio,
       charRatio,
       origWords,
       candWords,
       origLines,
       candLines,
+      origBlankLines,
+      candBlankLines,
+      lineBreaksPreserved,
       issues,
     };
   }
 
   // Optimization mode allows Roman↔Devanagari transliteration & number/IPA normalization,
-  // while blocking dropped sentences, missing stanzas, or truncated scripts.
+  // while blocking dropped sentences, missing stanzas, collapsed line breaks, or truncated scripts.
   const minWordRatio = origWords >= 15 ? 0.92 : 0.85;
   const minCharRatio = origChars >= 80 ? 0.72 : 0.6;
 
@@ -175,8 +408,13 @@ export const evaluateScriptPreservation = (original, candidate, options = {}) =>
       `Script length dropped significantly (${Math.round(charRatio * 100)}% of original non-space characters kept).`
     );
   }
-  if (origLines >= 3 && candLines < origLines - 1 && wordRatio < 0.98) {
-    issues.push(`Line count dropped from ${origLines} to ${candLines}.`);
+  if (effectiveOrigLines >= 2 && candLines < effectiveOrigLines) {
+    lineBreaksPreserved = false;
+    issues.push(`Line breaks collapsed (${effectiveOrigLines} lines → ${candLines} lines).`);
+  }
+  if (origBlankLines >= 1 && candBlankLines < origBlankLines) {
+    lineBreaksPreserved = false;
+    issues.push(`Blank paragraph/stanza lines dropped (${origBlankLines} → ${candBlankLines}).`);
   }
 
   return {
@@ -187,6 +425,9 @@ export const evaluateScriptPreservation = (original, candidate, options = {}) =>
     candWords,
     origLines,
     candLines,
+    origBlankLines,
+    candBlankLines,
+    lineBreaksPreserved,
     issues,
   };
 };
@@ -262,7 +503,7 @@ export const buildScriptOptimizerSystemPrompt = ({
       : `4. RICH, PITCH-FIRST Flexible Performance Tags — MANDATORY:
    - Do NOT cap tags at 4 or 6! Give voTtsFinal the FULL expressive voice-director treatment in this single pass.
    - ${intensityGuide}
-   - Think character-first AND pitch-first: place concise lowercase 1–3 word square-bracket cues at openings, emotional shifts, rhetorical questions, key contrasts, product/benefit reveals, punch words, line breaks, breaths, pauses, reactions, and closing cadence.
+   - Think character-first AND pitch-first: place concise lowercase 1–3 word square-bracket cues inline on the existing lines at openings, emotional shifts, rhetorical questions, key contrasts, product/benefit reveals, punch words, breaths, pauses, reactions, and closing cadence — NEVER merge or alter line breaks.
     - Use ONLY lowercase square brackets [tag] (never (), {}, *, or <>). Do NOT invent new spoken words to fit tags. ONLY if the original script already contains dialogue speaker labels (e.g. "Maya:"), keep them BEFORE tags (e.g. "Maya: [whisper] ...").
     - Draw vivid, context-specific tags from these 10 performance families (matching the active voice & persona — never generic repeated fillers):
 ${PERFORMANCE_TAG_FAMILIES}`;
@@ -305,12 +546,18 @@ Your job for the supplied source VO is to create ONE complete, source-faithful "
 ${ipaContract}
 ${tagContract}
 
+LINE BREAKS & FORMATTING PRESERVATION RULE (CRITICAL):
+- Preserve EVERY SINGLE line break (\\n), blank line / paragraph break (\\n\\n), stanza break, verse break, bullet/list item, dialogue line, and leading indentation from <VO_ORIGINAL> 1-for-1.
+- NEVER merge multiple lines into a single continuous paragraph!
+- NEVER remove blank lines between paragraphs/stanzas, and NEVER add extra blank lines or split a single line into multiple lines.
+- Place inline delivery tags ([tag]) INSIDE the exact line they belong to without changing line boundaries.
+
 INPUT ISOLATION & ZERO-DELETION RULE (CRITICAL):
 - NEVER remove, omit, shorten, summarize, or skip ANY spoken word, verse, couplet, stanza, translation, original-language line, refrain, repetition, title, or sentence from the source script.
 - Only ignore unmistakable technical production prefixes at the start of a line (such as "Script = v1", "RID:", "Visual:", "Super:", "Thumbnail:", "B-roll:", "Editor note:"). If there is ANY doubt whether a line is meant to be spoken (e.g., poetry, translations, meanings, headings, emotional intros/outros, or repeated lines), KEEP IT 100% intact.
 - Preserve every single claim, condition, exception, qualifier ("up to", "starting at", "eligible", "subject to", "may"), brand, model ID (e.g. BAS-V243PBYG), +, currency, unit, clause order, rhetorical intent, and complete spoken CTA.
-- Allowed edits ONLY: Roman Hindi → Devanagari; natural speech punctuation/sentence breaks; conservative orthography normalization; source-appropriate English retained in Latin; justified in-place /IPA/; hyphenated acronym articulation; delivery tags.
-- Disallowed edits: deleting ANY line/verse/translation, copywriting rewrites, dropping/adding claims, reordering benefits/conditions, turning "can" into "will", changing amounts, simplifying disclaimers, or replacing the CTA.
+- Allowed edits ONLY: Roman Hindi → Devanagari; natural inline speech punctuation (without merging or breaking lines); conservative orthography normalization; source-appropriate English retained in Latin; justified in-place /IPA/; hyphenated acronym articulation; delivery tags.
+- Disallowed edits: merging lines into a continuous block, altering line/paragraph breaks, deleting ANY line/verse/translation, copywriting rewrites, dropping/adding claims, reordering benefits/conditions, turning "can" into "will", changing amounts, simplifying disclaimers, or replacing the CTA.
 
 NUMBERS, SYMBOLS & ACRONYMS:
 - ${numberRule}
@@ -320,11 +567,11 @@ NUMBERS, SYMBOLS & ACRONYMS:
 ${characterContext}
 
 RETURN STRICT JSON with these exact keys:
-- "voTtsFinal": string — ONLY the complete optimized speech script (no headings, no markdown, no audit annotations inside it).
+- "voTtsLines": array of strings — one optimized line per line of <VO_ORIGINAL>, in the EXACT same order and count! Keep blank lines strictly as "" (empty string). Do NOT put newlines inside an array item. Preserve every line's original position, indentation, formatting, and blank-line spacing (when joined with "\\n", it forms the complete optimized speech script with no headings, no markdown, and no audit annotations).
 - "ipaStatus": string — e.g. "applied (1 span)", "not needed after review", or "skipped (disabled by user)".
 - "pronunciationMap": array of objects (empty [] if none needed), each with:
   { "original": string, "rendered": string, "intendedReading": string, "reason": string, "confidence": "Verified" | "Proposed" | "Needs Verification" }
-- "deliveryTagAudit": array of objects listing every distinct or placed tag (keep "reason" ultra-crisp, 3–7 words each, so you NEVER skimp on adding rich tags in voTtsFinal), each with:
+- "deliveryTagAudit": array of objects listing every distinct or placed tag (keep "reason" ultra-crisp, 3–7 words each, so you NEVER skimp on adding rich tags in voTtsLines), each with:
   { "tag": string, "reason": string }
 - "sourceFidelityAudit": array of objects covering EXACTLY these 7 checks:
   "Brand & product", "Claims & features", "Numbers, units & qualifiers", "Clause ordering", "Original CTA", "No editorial-field leakage", "No added spoken assertions"

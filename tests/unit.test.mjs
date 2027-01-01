@@ -10,8 +10,10 @@ import {
   countBracketTags,
 } from '../api/_lib/emotionCompiler.mjs';
 import {
+  assembleOptimizedLines,
   buildScriptOptimizerSystemPrompt,
   evaluateScriptPreservation,
+  restoreOriginalLineBreaks,
   stripLeakedPersonaPrefix,
 } from '../api/_lib/scriptOptimizer.mjs';
 import { IPA_REGEX_SOURCE, isIpaToken, findStraddledIpaStart } from '../utils/ipaUtils.ts';
@@ -241,3 +243,66 @@ test('stripLeakedPersonaPrefix strips leaked active style labels without alterin
     'Maya: [whisper] Hello world'
   );
 });
+
+test('assembleOptimizedLines preserves exact line breaks, blank lines, and leading indentation', () => {
+  const orig = 'Hook line.\n\n  • First point\n  • Second point\n\nClosing CTA.';
+
+  // Exact 1:1 mapping
+  const exact = assembleOptimizedLines(orig, [
+    '[hook energy] हुक लाइन।',
+    '',
+    '• पहला पॉइंट',
+    '[confident] • दूसरा पॉइंट',
+    '',
+    'क्लोज़िंग सीटीए। [relaxed] [ending]',
+  ]);
+  assert.equal(
+    exact,
+    '[hook energy] हुक लाइन।\n\n  • पहला पॉइंट\n  [confident] • दूसरा पॉइंट\n\nक्लोज़िंग सीटीए। [relaxed] [ending]'
+  );
+
+  // Model omitted blank "" entries — blank lines & indents must still be restored deterministically
+  const missingBlanks = assembleOptimizedLines(orig, [
+    '[hook energy] हुक लाइन।',
+    '• पहला पॉइंट',
+    '• दूसरा पॉइंट',
+    'क्लोज़िंग सीटीए।',
+  ]);
+  assert.equal(
+    missingBlanks,
+    '[hook energy] हुक लाइन।\n\n  • पहला पॉइंट\n  • दूसरा पॉइंट\n\nक्लोज़िंग सीटीए।'
+  );
+});
+
+test('restoreOriginalLineBreaks restores flattened tags onto exact original lines and blank lines', () => {
+  const original = 'First line.\n\n  Second line.\nThird line.';
+  const flattened = '[softly] First line. [warm] Second line. [calm] Third line. [relaxed] [ending]';
+  assert.equal(
+    restoreOriginalLineBreaks(original, flattened),
+    '[softly] First line.\n\n  [warm] Second line.\n[calm] Third line. [relaxed] [ending]'
+  );
+
+  // Keep end-of-line tags when candidate already preserved newline after the tag
+  const preservedBreak = '[softly] First line. [short pause]\n\n[warm] Second line.\nThird line.';
+  assert.equal(
+    restoreOriginalLineBreaks(original, preservedBreak),
+    '[softly] First line. [short pause]\n\n  [warm] Second line.\nThird line.'
+  );
+});
+
+test('evaluateScriptPreservation catches collapsed line breaks and dropped blank lines even with 100% word parity', () => {
+  const orig = 'Line one here.\n\nLine two here.\nLine three here.';
+  const collapsed = '[softly] Line one here. Line two here. Line three here.';
+  const droppedBlank = '[softly] Line one here.\nLine two here.\nLine three here.';
+
+  assert.equal(evaluateScriptPreservation(orig, collapsed, { strictExact: false }).passed, false);
+  assert.equal(evaluateScriptPreservation(orig, collapsed, { strictExact: false }).lineBreaksPreserved, false);
+  assert.equal(evaluateScriptPreservation(orig, droppedBlank, { strictExact: false }).passed, false);
+  assert.equal(evaluateScriptPreservation(orig, collapsed, { strictExact: true }).passed, false);
+  assert.equal(evaluateScriptPreservation(orig, droppedBlank, { strictExact: true }).passed, false);
+
+  const flexPrompt = buildScriptOptimizerSystemPrompt({ tagMode: 'flexible' });
+  assert.match(flexPrompt, /LINE BREAKS & FORMATTING PRESERVATION RULE/i);
+  assert.match(flexPrompt, /voTtsLines/);
+});
+

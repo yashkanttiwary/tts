@@ -6,9 +6,12 @@ import {
   stripBracketTags,
 } from './emotionCompiler.mjs';
 import {
+  assembleOptimizedLines,
   buildScriptOptimizerSystemPrompt,
   evaluateScriptPreservation,
   extractBracketTags,
+  normalizeLineBreaks,
+  restoreOriginalLineBreaks,
   stripLeakedPersonaPrefix,
   validateSixTagContract,
 } from './scriptOptimizer.mjs';
@@ -422,7 +425,7 @@ ${text}
     }
 
     if (pathname === '/api/gemini/direct-emotions') {
-      const rawText = typeof body?.text === 'string' ? body.text : '';
+      const rawText = typeof body?.text === 'string' ? normalizeLineBreaks(body.text) : '';
       const cleanScript = stripBracketTags(rawText);
       const characterStyle = typeof body?.characterStyle === 'string' ? body.characterStyle.trim() : '';
       const characterLabel = typeof body?.characterLabel === 'string' ? body.characterLabel.trim() : '';
@@ -454,7 +457,8 @@ ${text}
         properties: {
           directedScript: {
             type: 'string',
-            description: 'Exact original script with inline lowercase [emotion] tags inserted.',
+            description:
+              'Exact original script with inline lowercase [emotion] tags inserted. Preserve EVERY exact \\n newline, blank line (\\n\\n), paragraph/stanza break, and leading indentation 1-for-1.',
           },
           characterRead: {
             type: 'string',
@@ -502,14 +506,17 @@ ${text}
         return;
       }
 
-      // Guard against echoed wrapper tags and leaked active persona prefixes (e.g. "Singer:")
-      let sanitizedScript = stripLeakedPersonaPrefix(
+      // Guard against echoed wrapper tags, leaked active persona prefixes (e.g. "Singer:"), and collapsed line breaks
+      let sanitizedScript = restoreOriginalLineBreaks(
         cleanScript,
-        directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim(),
-        characterLabel
+        stripLeakedPersonaPrefix(
+          cleanScript,
+          normalizeLineBreaks(directedScript).replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').replace(/^\n+|\n+$/g, ''),
+          characterLabel
+        )
       );
 
-      // Strict preservation check: Auto Cues must NEVER remove or alter a single spoken word or line
+      // Strict preservation check: Auto Cues must NEVER remove/alter a single spoken word, line break, or blank line
       let directPreservation = evaluateScriptPreservation(cleanScript, sanitizedScript, {
         strictExact: true,
       });
@@ -519,8 +526,8 @@ ${text}
           const repairInteraction = await ai.interactions.create({
             model: targetModel,
             system_instruction: systemPrompt,
-            input: `CRITICAL REPAIR — your previous output altered or dropped part of the script (${directPreservation.issues.join(' ')}).
-Copy EVERY single word, verse, couplet, repeated line, translation, number, and punctuation mark from <SCRIPT_TO_DIRECT> 100% VERBATIM in the exact same order, and ONLY insert inline lowercase [tag] cues.
+            input: `CRITICAL REPAIR — your previous output altered or dropped part of the script or its line breaks (${directPreservation.issues.join(' ')}).
+Copy EVERY single word, verse, couplet, repeated line, translation, number, punctuation mark, newline (\\n), blank line (\\n\\n), and leading indentation from <SCRIPT_TO_DIRECT> 100% VERBATIM in the exact same order, and ONLY insert inline lowercase [tag] cues.
 
 <SCRIPT_TO_DIRECT>
 ${cleanScript}
@@ -544,10 +551,15 @@ ${cleanScript}
             }
             const repairedScript =
               typeof repairParsed?.directedScript === 'string'
-                ? stripLeakedPersonaPrefix(
+                ? restoreOriginalLineBreaks(
                     cleanScript,
-                    repairParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim(),
-                    characterLabel
+                    stripLeakedPersonaPrefix(
+                      cleanScript,
+                      normalizeLineBreaks(repairParsed.directedScript)
+                        .replace(/<\/?SCRIPT_TO_DIRECT>/gi, '')
+                        .replace(/^\n+|\n+$/g, ''),
+                      characterLabel
+                    )
                   )
                 : '';
             if (repairedScript) {
@@ -585,7 +597,11 @@ ${cleanScript}
     }
 
     if (pathname === '/api/gemini/optimize-script') {
-      const voOriginal = typeof body?.text === 'string' ? body.text : '';
+      const voOriginal = typeof body?.text === 'string' ? normalizeLineBreaks(body.text) : '';
+      const voSource = voOriginal.replace(/^\n+|\n+$/g, '');
+      const sourceLines = voSource ? voSource.split('\n') : [];
+      const sourceNonEmptyCount = sourceLines.filter((l) => l.trim().length > 0).length;
+      const sourceBlankCount = sourceLines.length - sourceNonEmptyCount;
       const tagMode = body?.tagMode === 'six-tag' ? 'six-tag' : 'flexible';
       const useIpa = body?.useIpa !== false;
       const numberLanguage = body?.numberLanguage === 'natural' ? 'natural' : 'english';
@@ -625,7 +641,12 @@ ${cleanScript}
       const schema = {
         type: 'object',
         properties: {
-          voTtsFinal: { type: 'string' },
+          voTtsLines: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'EXACTLY one optimized string per line of <VO_ORIGINAL>, in the same order and count. Keep blank lines as "". Do NOT merge lines or put newlines inside an element.',
+          },
           ipaStatus: { type: 'string' },
           pronunciationMap: {
             type: 'array',
@@ -667,7 +688,7 @@ ${cleanScript}
           summary: { type: 'string' },
         },
         required: [
-          'voTtsFinal',
+          'voTtsLines',
           'ipaStatus',
           'pronunciationMap',
           'deliveryTagAudit',
@@ -710,53 +731,53 @@ ${cleanScript}
         return parseOptimizerJson(rawJsonText);
       };
 
-      let parsed = await runPass(`<VO_ORIGINAL>\n${voOriginal}\n</VO_ORIGINAL>`);
-      let voTtsFinal =
-        typeof parsed?.voTtsFinal === 'string'
-          ? stripLeakedPersonaPrefix(
-              voOriginal,
-              parsed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim(),
-              characterLabel
-            )
-          : '';
+      const buildCandidateFinal = (payload) => {
+        const assembled = assembleOptimizedLines(voSource, payload?.voTtsLines, payload?.voTtsFinal);
+        if (!assembled) return '';
+        return stripLeakedPersonaPrefix(voSource, assembled, characterLabel);
+      };
+
+      const lineStructureNote = `Preserve the exact line breaks and formatting of <VO_ORIGINAL>: return "voTtsLines" with EXACTLY ${sourceLines.length} items (${sourceNonEmptyCount} spoken/content lines and ${sourceBlankCount} blank "" lines), in the exact same order. Never merge lines into a continuous paragraph.`;
+
+      let parsed = await runPass(`${lineStructureNote}\n\n<VO_ORIGINAL>\n${voSource}\n</VO_ORIGINAL>`);
+      let voTtsFinal = buildCandidateFinal(parsed);
 
       if (!voTtsFinal) {
         sendJson(res, 502, { error: 'Gemini returned an empty optimized script. Try again.' });
         return;
       }
 
-      // Mandatory script-preservation guard: Optimize VO must NEVER drop verses, lines, translations, or words.
-      let preservation = evaluateScriptPreservation(voOriginal, voTtsFinal, { strictExact: false });
+      // Mandatory script-preservation & formatting guard: Optimize VO must NEVER drop verses, lines, blank lines, or words.
+      let preservation = evaluateScriptPreservation(voSource, voTtsFinal, { strictExact: false });
       if (!preservation.passed) {
         try {
-          const restorePrompt = `CRITICAL SCRIPT-LOSS REPAIR:
-Your previous voTtsFinal DROPPED or truncated part of the user's script!
+          const restorePrompt = `CRITICAL SCRIPT & FORMATTING REPAIR:
+Your previous voTtsLines dropped part of the user's script or collapsed its line breaks/blank lines!
 Problems detected: ${preservation.issues.join(' ')}
 
-Restore EVERY SINGLE word, verse, couplet, stanza, translation, original-language line, refrain, repetition, and sentence from <VO_ORIGINAL> in order — do NOT omit or summarize ANYTHING. Keep natural Devanagari Hindi, Latin English, justified /IPA/, and rich delivery tags.
+${lineStructureNote}
+Restore EVERY SINGLE word, verse, couplet, stanza, translation, original-language line, refrain, repetition, sentence, newline, blank line (""), and leading indentation from <VO_ORIGINAL> in order — do NOT omit, summarize, or merge ANYTHING. Keep natural Devanagari Hindi, Latin English, justified /IPA/, and rich delivery tags.
 
 <VO_ORIGINAL>
-${voOriginal}
+${voSource}
 </VO_ORIGINAL>
 
-<PREVIOUS_TRUNCATED_CANDIDATE>
+<PREVIOUS_CANDIDATE>
 ${voTtsFinal}
-</PREVIOUS_TRUNCATED_CANDIDATE>`;
+</PREVIOUS_CANDIDATE>`;
 
           const restored = await runPass(restorePrompt);
-          const restoredFinal =
-            typeof restored?.voTtsFinal === 'string'
-              ? stripLeakedPersonaPrefix(
-                  voOriginal,
-                  restored.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim(),
-                  characterLabel
-                )
-              : '';
+          const restoredFinal = buildCandidateFinal(restored);
           if (restoredFinal) {
-            const restoredCheck = evaluateScriptPreservation(voOriginal, restoredFinal, {
+            const restoredCheck = evaluateScriptPreservation(voSource, restoredFinal, {
               strictExact: false,
             });
-            if (restoredCheck.passed || restoredCheck.wordRatio > preservation.wordRatio) {
+            const improvedWords = restoredCheck.wordRatio > preservation.wordRatio;
+            const fixedFormatting =
+              !preservation.lineBreaksPreserved &&
+              restoredCheck.lineBreaksPreserved &&
+              restoredCheck.wordRatio >= preservation.wordRatio - 0.02;
+            if (restoredCheck.passed || fixedFormatting || improvedWords) {
               parsed = restored;
               voTtsFinal = restoredFinal;
               preservation = restoredCheck;
@@ -768,10 +789,18 @@ ${voTtsFinal}
       }
 
       if (!preservation.passed) {
-        sendJson(res, 422, {
-          error: `Optimizer tried to remove part of your script (${preservation.origWords} → ${preservation.candWords} words). Your original script was kept untouched — please try again.`,
-        });
-        return;
+        const minWordRatio = preservation.origWords >= 15 ? 0.92 : 0.85;
+        const origChars = voSource.replace(/\s+/g, '').length;
+        const minCharRatio = origChars >= 80 ? 0.72 : 0.6;
+        const contentDropped =
+          (preservation.origWords >= 4 && preservation.wordRatio < minWordRatio) ||
+          (origChars >= 20 && preservation.charRatio < minCharRatio);
+        if (contentDropped) {
+          sendJson(res, 422, {
+            error: `Optimizer tried to remove part of your script (${preservation.origWords} → ${preservation.candWords} words). Your original script was kept untouched — please try again.`,
+          });
+          return;
+        }
       }
 
       let sixTagLint = validateSixTagContract(voTtsFinal);
@@ -780,8 +809,10 @@ ${voTtsFinal}
       const elapsedMs = Date.now() - optimizeStartedAt;
       if (tagMode === 'six-tag' && !sixTagLint.passed && elapsedMs < OPTIMIZE_REPAIR_TIME_BUDGET_MS) {
         try {
-          const fixPrompt = `<VO_ORIGINAL>
-${voOriginal}
+          const fixPrompt = `${lineStructureNote}
+
+<VO_ORIGINAL>
+${voSource}
 </VO_ORIGINAL>
 
 <PREVIOUS_CANDIDATE>
@@ -791,23 +822,16 @@ ${voTtsFinal}
 Your previous candidate FAILED the mandatory Six-Tag Contract lint:
 ${sixTagLint.issues.map((item) => `- ${item}`).join('\n')}
 
-Fix ONLY the delivery tag count/placement so voTtsFinal has:
+Fix ONLY the delivery tag count/placement so the assembled script has:
 1. EXACTLY 4 contextual lowercase body tags at semantic transitions.
 2. Literal suffix "[relaxed] [ending]" ONCE after the final spoken word of the original CTA, with nothing after it.
-3. Total EXACTLY 6 square-bracket tags. Preserve Devanagari Hindi, Latin English, justified /IPA/, numbers, and EVERY SINGLE spoken word, verse, and line untouched.`;
+3. Total EXACTLY 6 square-bracket tags. Preserve Devanagari Hindi, Latin English, justified /IPA/, numbers, EVERY SINGLE spoken word, verse, line break, blank line (""), and indentation untouched.`;
 
           const fixed = await runPass(fixPrompt);
-          const fixedFinal =
-            typeof fixed?.voTtsFinal === 'string'
-              ? stripLeakedPersonaPrefix(
-                  voOriginal,
-                  fixed.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim(),
-                  characterLabel
-                )
-              : '';
+          const fixedFinal = buildCandidateFinal(fixed);
           if (fixedFinal) {
             const fixedLint = validateSixTagContract(fixedFinal);
-            const fixedPres = evaluateScriptPreservation(voOriginal, fixedFinal, {
+            const fixedPres = evaluateScriptPreservation(voSource, fixedFinal, {
               strictExact: false,
             });
             if (fixedPres.passed && (fixedLint.passed || fixedLint.issues.length < sixTagLint.issues.length)) {
@@ -829,7 +853,7 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
         : [];
 
       // Flexible-mode safety net: if the optimizer still under-tagged (e.g. heavy Hindi/IPA script),
-      // run the same pitch-first Emotion Director pass and keep it ONLY if every spoken word/IPA matches identically.
+      // run the same pitch-first Emotion Director pass and keep it ONLY if every spoken word, IPA, AND line break match identically.
       if (tagMode === 'flexible' && intensity !== 'subtle') {
         const cleanOptimized = stripBracketTags(voTtsFinal);
         const wordCount = cleanOptimized.split(/\s+/).filter(Boolean).length;
@@ -854,7 +878,11 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
             const directorSchema = {
               type: 'object',
               properties: {
-                directedScript: { type: 'string' },
+                directedScript: {
+                  type: 'string',
+                  description:
+                    'Exact script with inline lowercase [emotion] tags inserted. Preserve EVERY exact \\n newline, blank line (\\n\\n), and leading indentation.',
+                },
                 characterRead: { type: 'string' },
               },
               required: ['directedScript', 'characterRead'],
@@ -876,13 +904,23 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
               const enrichParsed = parseOptimizerJson(enrichRaw);
               const candidate =
                 typeof enrichParsed?.directedScript === 'string'
-                  ? stripLeakedPersonaPrefix(
-                      voTtsFinal,
-                      enrichParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim(),
-                      characterLabel
+                  ? restoreOriginalLineBreaks(
+                      cleanOptimized,
+                      stripLeakedPersonaPrefix(
+                        cleanOptimized,
+                        normalizeLineBreaks(enrichParsed.directedScript)
+                          .replace(/<\/?SCRIPT_TO_DIRECT>/gi, '')
+                          .replace(/^\n+|\n+$/g, ''),
+                        characterLabel
+                      )
                     )
                   : '';
-              const normalizeParity = (s) => stripBracketTags(s).replace(/\s+/g, ' ').trim();
+              const normalizeParity = (s) =>
+                stripBracketTags(s)
+                  .split('\n')
+                  .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+                  .join('\n')
+                  .trim();
               const candidateTags = extractBracketTags(candidate);
               if (
                 candidate &&
