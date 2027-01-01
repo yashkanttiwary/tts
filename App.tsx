@@ -1698,7 +1698,7 @@ export default function App() {
     <div className={isDarkMode ? 'dark' : ''}>
       <audio ref={silentAudioRef} id="background-audio" loop playsInline src={silentWavUrl || undefined} />
 
-      <div className="h-dvh overflow-hidden w-full max-w-full overflow-x-hidden flex flex-col booth-surface text-[var(--studio-ink)] transition-colors duration-200">
+      <div className="fixed inset-0 overflow-hidden w-full max-w-full flex flex-col booth-surface text-[var(--studio-ink)] transition-colors duration-200">
         {/* Top Studio Bar: ultra-clean compact mobile app bar, full macOS toolbar on desktop */}
         <header className="relative z-30 w-full px-3 sm:px-5 py-2 sm:py-2.5 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0">
           {/* Zone 1: Brand icon + concise wordmark */}
@@ -2807,7 +2807,7 @@ export default function App() {
           {/* Native 3-Tab Bottom Navigation Bar (Mobile & Tablet < lg) */}
           <nav
             aria-label="Primary Studio Views"
-            className="grid lg:hidden grid-cols-3 border-t border-[var(--studio-rule)] bg-[var(--studio-paper)]/95 backdrop-blur-md safe-pb"
+            className="grid lg:hidden grid-cols-3 border-t border-[var(--studio-rule)] bg-[var(--studio-paper)] safe-pb"
           >
             {(
               [

@@ -7,6 +7,7 @@ import {
 } from './emotionCompiler.mjs';
 import {
   buildScriptOptimizerSystemPrompt,
+  evaluateScriptPreservation,
   extractBracketTags,
   validateSixTagContract,
 } from './scriptOptimizer.mjs';
@@ -501,9 +502,71 @@ ${text}
       }
 
       // Guard against echoed wrapper tags if a model ever includes them
-      const sanitizedScript = directedScript
+      let sanitizedScript = directedScript
         .replace(/<\/?SCRIPT_TO_DIRECT>/gi, '')
         .trim();
+
+      // Strict preservation check: Auto Cues must NEVER remove or alter a single spoken word or line
+      let directPreservation = evaluateScriptPreservation(cleanScript, sanitizedScript, {
+        strictExact: true,
+      });
+
+      if (!directPreservation.passed) {
+        try {
+          const repairInteraction = await ai.interactions.create({
+            model: targetModel,
+            system_instruction: systemPrompt,
+            input: `CRITICAL REPAIR — your previous output altered or dropped part of the script (${directPreservation.issues.join(' ')}).
+Copy EVERY single word, verse, couplet, repeated line, translation, number, and punctuation mark from <SCRIPT_TO_DIRECT> 100% VERBATIM in the exact same order, and ONLY insert inline lowercase [tag] cues.
+
+<SCRIPT_TO_DIRECT>
+${cleanScript}
+</SCRIPT_TO_DIRECT>`,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema,
+            },
+            ...(thinkingCfg ? { generation_config: thinkingCfg } : {}),
+            store: false,
+          });
+          const repairRaw = extractInteractionText(repairInteraction);
+          if (repairRaw) {
+            let repairParsed;
+            try {
+              repairParsed = JSON.parse(repairRaw);
+            } catch {
+              const fenced = repairRaw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+              repairParsed = JSON.parse(fenced);
+            }
+            const repairedScript =
+              typeof repairParsed?.directedScript === 'string'
+                ? repairParsed.directedScript.replace(/<\/?SCRIPT_TO_DIRECT>/gi, '').trim()
+                : '';
+            if (repairedScript) {
+              const repairedCheck = evaluateScriptPreservation(cleanScript, repairedScript, {
+                strictExact: true,
+              });
+              if (repairedCheck.passed) {
+                sanitizedScript = repairedScript;
+                directPreservation = repairedCheck;
+                if (typeof repairParsed?.characterRead === 'string' && repairParsed.characterRead.trim()) {
+                  parsed.characterRead = repairParsed.characterRead.trim();
+                }
+              }
+            }
+          }
+        } catch {
+          // Fall through to safe rejection below so original script is never lost
+        }
+      }
+
+      if (!directPreservation.passed) {
+        sendJson(res, 422, {
+          error: `Auto Cues tried to alter or shorten your script (${directPreservation.origWords} → ${directPreservation.candWords} words). Your original script was kept untouched — please try again.`,
+        });
+        return;
+      }
 
       sendJson(res, 200, {
         directedScript: sanitizedScript,
@@ -651,6 +714,51 @@ ${text}
         return;
       }
 
+      // Mandatory script-preservation guard: Optimize VO must NEVER drop verses, lines, translations, or words.
+      let preservation = evaluateScriptPreservation(voOriginal, voTtsFinal, { strictExact: false });
+      if (!preservation.passed) {
+        try {
+          const restorePrompt = `CRITICAL SCRIPT-LOSS REPAIR:
+Your previous voTtsFinal DROPPED or truncated part of the user's script!
+Problems detected: ${preservation.issues.join(' ')}
+
+Restore EVERY SINGLE word, verse, couplet, stanza, translation, original-language line, refrain, repetition, and sentence from <VO_ORIGINAL> in order — do NOT omit or summarize ANYTHING. Keep natural Devanagari Hindi, Latin English, justified /IPA/, and rich delivery tags.
+
+<VO_ORIGINAL>
+${voOriginal}
+</VO_ORIGINAL>
+
+<PREVIOUS_TRUNCATED_CANDIDATE>
+${voTtsFinal}
+</PREVIOUS_TRUNCATED_CANDIDATE>`;
+
+          const restored = await runPass(restorePrompt);
+          const restoredFinal =
+            typeof restored?.voTtsFinal === 'string'
+              ? restored.voTtsFinal.replace(/<\/?VO_ORIGINAL>/gi, '').trim()
+              : '';
+          if (restoredFinal) {
+            const restoredCheck = evaluateScriptPreservation(voOriginal, restoredFinal, {
+              strictExact: false,
+            });
+            if (restoredCheck.passed || restoredCheck.wordRatio > preservation.wordRatio) {
+              parsed = restored;
+              voTtsFinal = restoredFinal;
+              preservation = restoredCheck;
+            }
+          }
+        } catch {
+          // Safe rejection below guarantees the user's original script is never overwritten
+        }
+      }
+
+      if (!preservation.passed) {
+        sendJson(res, 422, {
+          error: `Optimizer tried to remove part of your script (${preservation.origWords} → ${preservation.candWords} words). Your original script was kept untouched — please try again.`,
+        });
+        return;
+      }
+
       let sixTagLint = validateSixTagContract(voTtsFinal);
 
       // Automatic self-correction pass only when time budget allows (prevents serverless 504s)
@@ -671,7 +779,7 @@ ${sixTagLint.issues.map((item) => `- ${item}`).join('\n')}
 Fix ONLY the delivery tag count/placement so voTtsFinal has:
 1. EXACTLY 4 contextual lowercase body tags at semantic transitions.
 2. Literal suffix "[relaxed] [ending]" ONCE after the final spoken word of the original CTA, with nothing after it.
-3. Total EXACTLY 6 square-bracket tags. Preserve Devanagari Hindi, Latin English, justified /IPA/, numbers, and every spoken word untouched.`;
+3. Total EXACTLY 6 square-bracket tags. Preserve Devanagari Hindi, Latin English, justified /IPA/, numbers, and EVERY SINGLE spoken word, verse, and line untouched.`;
 
           const fixed = await runPass(fixPrompt);
           const fixedFinal =
@@ -680,10 +788,14 @@ Fix ONLY the delivery tag count/placement so voTtsFinal has:
               : '';
           if (fixedFinal) {
             const fixedLint = validateSixTagContract(fixedFinal);
-            if (fixedLint.passed || fixedLint.issues.length < sixTagLint.issues.length) {
+            const fixedPres = evaluateScriptPreservation(voOriginal, fixedFinal, {
+              strictExact: false,
+            });
+            if (fixedPres.passed && (fixedLint.passed || fixedLint.issues.length < sixTagLint.issues.length)) {
               parsed = fixed;
               voTtsFinal = fixedFinal;
               sixTagLint = fixedLint;
+              preservation = fixedPres;
             }
           }
         } catch {

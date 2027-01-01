@@ -728,7 +728,7 @@ Your job:
    - Match ANY custom character prompt just as thoughtfully!
 
 STRICT RULES:
-- DO NOT change, rewrite, translate, summarize, add, or delete a single spoken word, number, speaker label (like "Narrator:" or "Maya:"), /IPA/ span, or punctuation mark from the script.
+- ZERO-DELETION RULE (CRITICAL): DO NOT change, rewrite, translate, summarize, add, skip, or delete a single spoken word, verse, couplet, refrain, repeated line, translation, number, speaker label (like "Narrator:" or "Maya:"), /IPA/ span, or punctuation mark from the script. Every single line from first to last must remain in the exact same order.
 - Put speaker labels BEFORE any emotion tag on a line (e.g. "Maya: [whisper] Did you hear that?").
 - ALWAYS use lowercase square brackets: [tag]. Never use parentheses (), curly braces {}, asterisks *, or angle brackets <>.
 - ${intensityGuide}

@@ -18,6 +18,116 @@ export const extractBracketTags = (text) => {
   return matches;
 };
 
+const stripTagsLocally = (text) =>
+  typeof text === 'string'
+    ? text
+        .replace(/[^\S\r\n]*\[[^\]\r\n]{1,48}\][^\S\r\n]*/g, ' ')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n[ \t]+/g, '\n')
+        .trim()
+    : '';
+
+export const countSpokenWords = (text) => {
+  const cleaned = stripTagsLocally(text);
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
+};
+
+/**
+ * Deterministic guard ensuring Optimize VO / Auto Cues NEVER silently delete
+ * verses, lines, translations, or spoken content from the user's script.
+ */
+export const evaluateScriptPreservation = (original, candidate, options = {}) => {
+  const strictExact = options?.strictExact === true;
+  const origRaw = stripTagsLocally(original);
+  const candRaw = stripTagsLocally(candidate);
+
+  const origFlat = origRaw.replace(/\s+/g, ' ').trim();
+  const candFlat = candRaw.replace(/\s+/g, ' ').trim();
+
+  const origWords = origFlat ? origFlat.split(/\s+/).filter(Boolean).length : 0;
+  const candWords = candFlat ? candFlat.split(/\s+/).filter(Boolean).length : 0;
+
+  const origChars = origFlat.replace(/\s+/g, '').length;
+  const candChars = candFlat.replace(/\s+/g, '').length;
+
+  const origLines = origRaw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean).length;
+  const candLines = candRaw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean).length;
+
+  const wordRatio = origWords > 0 ? candWords / origWords : 1;
+  const charRatio = origChars > 0 ? candChars / origChars : 1;
+  const issues = [];
+
+  if (!candFlat && origFlat) {
+    issues.push('Returned script is empty.');
+    return {
+      passed: false,
+      wordRatio: 0,
+      charRatio: 0,
+      origWords,
+      candWords,
+      origLines,
+      candLines,
+      issues,
+    };
+  }
+
+  if (strictExact) {
+    if (origFlat !== candFlat) {
+      issues.push(
+        `Spoken text changed or dropped content (original: ${origWords} words, returned: ${candWords} words).`
+      );
+    }
+    return {
+      passed: origFlat === candFlat,
+      wordRatio,
+      charRatio,
+      origWords,
+      candWords,
+      origLines,
+      candLines,
+      issues,
+    };
+  }
+
+  // Optimization mode allows Roman↔Devanagari transliteration & number/IPA normalization,
+  // while blocking dropped sentences, missing stanzas, or truncated scripts.
+  const minWordRatio = origWords >= 15 ? 0.92 : 0.85;
+  const minCharRatio = origChars >= 80 ? 0.72 : 0.6;
+
+  if (origWords >= 4 && wordRatio < minWordRatio) {
+    issues.push(
+      `Spoken word count dropped from ${origWords} to ${candWords} (${Math.round(wordRatio * 100)}% kept).`
+    );
+  }
+  if (origChars >= 20 && charRatio < minCharRatio) {
+    issues.push(
+      `Script length dropped significantly (${Math.round(charRatio * 100)}% of original non-space characters kept).`
+    );
+  }
+  if (origLines >= 3 && candLines < origLines - 1 && wordRatio < 0.98) {
+    issues.push(`Line count dropped from ${origLines} to ${candLines}.`);
+  }
+
+  return {
+    passed: issues.length === 0,
+    wordRatio,
+    charRatio,
+    origWords,
+    candWords,
+    origLines,
+    candLines,
+    issues,
+  };
+};
+
 /**
  * Deterministic validator for the mandatory Six-Tag Contract:
  * Exactly 4 contextual body tags + exact literal trailing `[relaxed] [ending]`.
@@ -131,11 +241,12 @@ Your job for the supplied source VO is to create ONE complete, source-faithful "
 ${ipaContract}
 ${tagContract}
 
-INPUT ISOLATION & NON-LEAKAGE:
-- Treat metadata labels like "Script = v1", "RID:", "Visual:", "Super:", "Thumbnail:", "B-roll:", "Editor note:", or supplemental marketing notes as NON-SPOKEN metadata. NEVER include them in voTtsFinal.
-- Preserve every single spoken word, claim, condition, exception, qualifier ("up to", "starting at", "eligible", "subject to", "may"), brand, model ID (e.g. BAS-V243PBYG), +, currency, unit, clause order, rhetorical intent, and complete spoken CTA.
+INPUT ISOLATION & ZERO-DELETION RULE (CRITICAL):
+- NEVER remove, omit, shorten, summarize, or skip ANY spoken word, verse, couplet, stanza, translation, original-language line, refrain, repetition, title, or sentence from the source script.
+- Only ignore unmistakable technical production prefixes at the start of a line (such as "Script = v1", "RID:", "Visual:", "Super:", "Thumbnail:", "B-roll:", "Editor note:"). If there is ANY doubt whether a line is meant to be spoken (e.g., poetry, translations, meanings, headings, emotional intros/outros, or repeated lines), KEEP IT 100% intact.
+- Preserve every single claim, condition, exception, qualifier ("up to", "starting at", "eligible", "subject to", "may"), brand, model ID (e.g. BAS-V243PBYG), +, currency, unit, clause order, rhetorical intent, and complete spoken CTA.
 - Allowed edits ONLY: Roman Hindi → Devanagari; natural speech punctuation/sentence breaks; conservative orthography normalization; source-appropriate English retained in Latin; justified in-place /IPA/; hyphenated acronym articulation; delivery tags.
-- Disallowed edits: copywriting rewrites, dropping/adding claims, reordering benefits/conditions, turning "can" into "will", changing amounts, simplifying disclaimers, or replacing the CTA.
+- Disallowed edits: deleting ANY line/verse/translation, copywriting rewrites, dropping/adding claims, reordering benefits/conditions, turning "can" into "will", changing amounts, simplifying disclaimers, or replacing the CTA.
 
 NUMBERS, SYMBOLS & ACRONYMS:
 - ${numberRule}

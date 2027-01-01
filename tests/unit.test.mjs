@@ -9,7 +9,10 @@ import {
   stripBracketTags,
   countBracketTags,
 } from '../api/_lib/emotionCompiler.mjs';
-import { buildScriptOptimizerSystemPrompt } from '../api/_lib/scriptOptimizer.mjs';
+import {
+  buildScriptOptimizerSystemPrompt,
+  evaluateScriptPreservation,
+} from '../api/_lib/scriptOptimizer.mjs';
 import { IPA_REGEX_SOURCE, isIpaToken, findStraddledIpaStart } from '../utils/ipaUtils.ts';
 
 function loadSplitTextIdeallyFromWorker() {
@@ -170,4 +173,36 @@ test('buildScriptOptimizerSystemPrompt uses rich 10-family direction in flexible
   assert.match(sixTagPrompt, /EXACTLY SIX square-bracketed delivery tags/);
   assert.match(sixTagPrompt, /\[relaxed\] \[ending\]/);
   assert.doesNotMatch(sixTagPrompt, /Do NOT cap tags at 4 or 6/i);
+});
+
+test('evaluateScriptPreservation blocks dropped verses/words and allows valid Roman-to-Devanagari transliteration', () => {
+  const poem = 'Line one of the poem.\nLine two of the poem.\nLine three closes softly.';
+  const taggedExact = '[softly] Line one of the poem.\n[pause] Line two of the poem.\nLine three closes softly. [calm]';
+  const droppedLine = '[softly] Line one of the poem.\nLine three closes softly.';
+
+  assert.equal(
+    evaluateScriptPreservation(poem, taggedExact, { strictExact: true }).passed,
+    true
+  );
+  assert.equal(
+    evaluateScriptPreservation(poem, droppedLine, { strictExact: true }).passed,
+    false
+  );
+  assert.equal(
+    evaluateScriptPreservation(poem, droppedLine, { strictExact: false }).passed,
+    false
+  );
+
+  const romanHindi = 'Aaj ghar pe sab kuch shaant hai aur dil halka lag raha hai.';
+  const devanagariHindi = '[softly] आज घर पे सब कुछ शांत है [short pause] और दिल हल्का लग रहा है। [calm]';
+  assert.equal(
+    evaluateScriptPreservation(romanHindi, devanagariHindi, { strictExact: false }).passed,
+    true
+  );
+
+  const truncatedHindi = '[softly] आज घर पे सब कुछ शांत है।';
+  assert.equal(
+    evaluateScriptPreservation(romanHindi, truncatedHindi, { strictExact: false }).passed,
+    false
+  );
 });
