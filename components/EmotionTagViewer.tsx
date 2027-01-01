@@ -103,12 +103,17 @@ const EmotionTagViewer: React.FC<EmotionTagViewerProps> = ({
 
   return (
     <div
-      className="w-full h-full min-h-[280px] lg:min-h-[380px] max-h-[560px] overflow-y-auto px-5 py-6 sm:px-7 sm:py-6 text-base leading-[1.85] text-[var(--studio-ink)] whitespace-pre-wrap break-words custom-scrollbar cursor-text"
+      className="w-full min-h-full px-4 py-3.5 sm:px-6 sm:py-5 text-[15px] sm:text-base leading-[1.85] text-[var(--studio-ink)] whitespace-pre-wrap break-words cursor-text"
       onClick={onSwitchToEdit}
       aria-label="Emotion tag preview"
     >
       {nodes.length > 0 ? (
-        nodes
+        <>
+          <p className="text-[11px] text-[var(--studio-ink-muted)] mb-2.5 select-none">
+            Tap any cue to remove · Tap script to edit
+          </p>
+          <div>{nodes}</div>
+        </>
       ) : (
         <span className="text-[var(--studio-ink-muted)]">
           Write or paste your script here...

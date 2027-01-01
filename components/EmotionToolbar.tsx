@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Wand2,
   Loader2,
@@ -137,6 +137,18 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
   const [customTagInput, setCustomTagInput] = useState('');
   const [saveToLibrary, setSaveToLibrary] = useState(true);
 
+  useEffect(() => {
+    if (!isPaletteOpen && !isOptionsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPaletteOpen(false);
+        setIsOptionsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPaletteOpen, isOptionsOpen]);
+
   const densityLabel = INTENSITY_OPTIONS.find((o) => o.value === intensity)?.label || 'Expressive';
   const pitchLabel = PITCH_OPTIONS.find((o) => o.value === pitchExpression)?.label || 'Dramatic';
   const contractLabel = optimizeTagMode === 'flexible' ? 'Flexible' : '6-Tag';
@@ -204,9 +216,312 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
     setCustomTagInput('');
   };
 
+  const renderOptionsContent = () => (
+    <div
+      className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-3 text-xs"
+      aria-label="Script optimization and cue settings"
+    >
+      {/* Group 1: Optimize VO */}
+      <div className="space-y-2">
+        <div>
+          <p className="font-semibold text-[var(--studio-ink)]">Optimize VO Rules</p>
+          <p className="text-[11px] text-[var(--studio-ink-muted)]">Tag mode &amp; pronunciation cleanup</p>
+        </div>
+        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]">
+          <button
+            type="button"
+            disabled={disabled || isOptimizing}
+            onClick={() => onOptimizeTagModeChange('flexible')}
+            className={`px-2 py-2 sm:py-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${
+              optimizeTagMode === 'flexible'
+                ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+            }`}
+          >
+            Flexible
+          </button>
+          <button
+            type="button"
+            disabled={disabled || isOptimizing}
+            onClick={() => onOptimizeTagModeChange('six-tag')}
+            className={`px-2 py-2 sm:py-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors ${
+              optimizeTagMode === 'six-tag'
+                ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+            }`}
+          >
+            Strict 6-Tag
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <label className="inline-flex items-center gap-1.5 text-[var(--studio-ink)] font-medium cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={optimizeUseIpa}
+              onChange={(e) => onOptimizeUseIpaChange(e.target.checked)}
+              className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)]"
+            />
+            <span>Selective /IPA/</span>
+          </label>
+          <select
+            value={optimizeNumberLanguage}
+            onChange={(e) => onOptimizeNumberLanguageChange(e.target.value as ScriptNumberLanguage)}
+            aria-label="Spoken number style"
+            className="px-2.5 py-1.5 rounded-lg border border-[var(--studio-btn-border)] bg-[var(--studio-btn)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35"
+          >
+            <option value="english">English numbers</option>
+            <option value="natural">Natural numbers</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Group 2: Cue Density */}
+      <div className="space-y-2 md:border-l md:border-[var(--studio-rule)] md:pl-3">
+        <div>
+          <p className="font-semibold text-[var(--studio-ink)]">Cue Density</p>
+          <p className="text-[11px] text-[var(--studio-ink-muted)]">How often Auto Cues adds marks</p>
+        </div>
+        <div
+          className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+          role="radiogroup"
+          aria-label="Emotion cue intensity"
+        >
+          {INTENSITY_OPTIONS.map((opt) => {
+            const selected = intensity === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={disabled || isTagging || isOptimizing}
+                onClick={() => onIntensityChange(opt.value)}
+                className={`px-2 py-2 sm:py-1.5 rounded-lg font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
+                  selected
+                    ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {tagCount > 0 && (
+          <button
+            type="button"
+            onClick={onStripTags}
+            disabled={disabled}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[11px] font-semibold text-[var(--studio-tally)] hover:bg-[var(--studio-tally)]/10 hover:border-[var(--studio-tally)]/40 transition-colors"
+          >
+            <Eraser className="w-3 h-3" />
+            <span>Strip all {tagCount} cues</span>
+          </button>
+        )}
+      </div>
+
+      {/* Group 3: Pitch Expression */}
+      <div className="space-y-2 md:border-l md:border-[var(--studio-rule)] md:pl-3">
+        <div>
+          <p className="font-semibold text-[var(--studio-ink)]">Pitch Expression</p>
+          <p className="text-[11px] text-[var(--studio-ink-muted)]">Strength of vocal pitch swings</p>
+        </div>
+        <div
+          className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)]"
+          role="radiogroup"
+          aria-label="Pitch expression level"
+        >
+          {PITCH_OPTIONS.map((opt) => {
+            const selected = pitchExpression === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={disabled}
+                title={opt.hint}
+                onClick={() => onPitchExpressionChange(opt.value)}
+                className={`px-2 py-2 sm:py-1.5 rounded-lg font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
+                  selected
+                    ? 'bg-[var(--studio-accent)] text-white shadow-xs'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug">
+          {PITCH_OPTIONS.find((o) => o.value === pitchExpression)?.hint}
+        </p>
+      </div>
+    </div>
+  );
+
+  const renderPaletteContent = (isMobileSheet: boolean) => (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--studio-ink-muted)] pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={`Search ${allTags.length} cues (whisper, laugh, pause)...`}
+            aria-label="Search emotion tags"
+            className="w-full pl-8 pr-3 py-1.5 min-h-[38px] rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)]"
+          />
+        </div>
+        <span className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] whitespace-nowrap shrink-0">
+          {filteredTags.length} shown · tap to insert
+        </span>
+      </div>
+
+      {newScriptTags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-[var(--studio-ink-muted)] mr-1">
+            New in script:
+          </span>
+          {newScriptTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => onSaveCustomTag(tag, 'Saved from script')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[28px] rounded-lg border border-[var(--studio-accent)]/40 text-xs font-mono text-[var(--studio-accent-text)] bg-[var(--studio-accent-soft)] hover:bg-[var(--studio-accent)]/20 transition-colors"
+              title={`Save [${tag}] to My Tags library`}
+            >
+              <BookmarkPlus className="w-3 h-3" />
+              <span>[{tag}]</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!searchQuery.trim() && (
+        <div
+          role="tablist"
+          aria-label="Emotion tag categories"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible pb-0.5"
+        >
+          {(['All', ...ALL_EMOTION_TAG_TABS] as TabFilter[]).map((tab) => {
+            const selected = activeTab === tab;
+            const count = categoryCounts[tab] ?? 0;
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                  selected
+                    ? 'bg-[var(--studio-accent)] text-white'
+                    : 'bg-[var(--studio-well)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                <span>{tab}</span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    selected ? 'text-white/85' : 'text-[var(--studio-ink-muted)]'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div
+        className={`flex flex-wrap gap-1.5 overflow-y-auto custom-scrollbar pr-1 py-0.5 ${
+          isMobileSheet ? 'max-h-[42dvh]' : 'max-h-44'
+        }`}
+        role="group"
+        aria-label={searchQuery.trim() ? 'Search results' : `${activeTab} tags`}
+      >
+        {filteredTags.length === 0 ? (
+          <p className="text-xs text-[var(--studio-ink-muted)] py-3">
+            {activeTab === 'My Tags' && !searchQuery.trim()
+              ? 'No saved custom cues yet. Type any cue below to insert and save it.'
+              : 'No matching cues found. Type it below to insert and save it to My Tags.'}
+          </p>
+        ) : (
+          filteredTags.map((item) => (
+            <div key={`${item.category}-${item.tag}`} className="inline-flex items-center">
+              <button
+                type="button"
+                disabled={disabled}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onInsertTag(`[${item.tag}]`);
+                  if (isMobileSheet) setIsPaletteOpen(false);
+                }}
+                title={`${item.category} · ${item.hint}`}
+                className={`px-2.5 py-1.5 min-h-[34px] sm:min-h-[30px] border text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                  item.isCustom ? 'rounded-l-lg border-r-0' : 'rounded-lg'
+                } ${KIND_BUTTON_STYLES[item.kind]}`}
+              >
+                [{item.tag}]
+              </button>
+              {item.isCustom && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteCustomTag(item.tag)}
+                  title={`Delete [${item.tag}] from My Tags`}
+                  aria-label={`Delete custom tag ${item.tag}`}
+                  className={`px-1.5 py-1.5 min-h-[34px] sm:min-h-[30px] rounded-r-lg border text-xs transition-colors flex items-center ${KIND_BUTTON_STYLES[item.kind]} hover:text-[var(--studio-tally)]`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          handleCustomSubmit(e);
+          if (isMobileSheet) setIsPaletteOpen(false);
+        }}
+        className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-[var(--studio-rule)]"
+      >
+        <input
+          type="text"
+          value={customTagInput}
+          onChange={(e) => setCustomTagInput(e.target.value)}
+          placeholder="New cue (e.g. hushed awe, heavy accent)..."
+          aria-label="Custom emotion tag"
+          maxLength={46}
+          className="flex-1 min-w-[180px] px-3 py-1.5 min-h-[38px] rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35"
+        />
+        <label className="inline-flex items-center gap-1.5 text-xs text-[var(--studio-ink-muted)] cursor-pointer whitespace-nowrap select-none">
+          <input
+            type="checkbox"
+            checked={saveToLibrary}
+            onChange={(e) => setSaveToLibrary(e.target.checked)}
+            className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)]"
+          />
+          <span>Save to My Tags</span>
+        </label>
+        <button
+          type="submit"
+          disabled={disabled || !customTagInput.trim()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white shadow-xs transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Insert</span>
+        </button>
+      </form>
+    </div>
+  );
+
   return (
     <div
-      className="border-b border-[var(--studio-rule)] bg-[var(--studio-well)]/60 px-3 sm:px-4 py-2 space-y-2 shrink-0"
+      className="border-b border-[var(--studio-rule-soft)] bg-[var(--studio-paper)] px-2.5 sm:px-4 py-1.5 sm:py-2 space-y-2 shrink-0"
       aria-label="Emotion Direction Controls"
     >
       {/* Primary Workflow Bar: crisp 1-row app toolbar on mobile, relaxed inline row on desktop */}
@@ -370,169 +685,75 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
         </div>
       </div>
 
-      {/* Structured 3-Column Options Drawer */}
+      {/* Desktop Inline Options Drawer */}
+      {isOptionsOpen && (
+        <div className="hidden sm:block p-3 rounded-xl bg-[var(--studio-well)]/65 border border-[var(--studio-rule)]">
+          {renderOptionsContent()}
+        </div>
+      )}
+
+      {/* Mobile Native Bottom Sheet for Options */}
       {isOptionsOpen && (
         <div
-          className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-xs max-h-[38dvh] md:max-h-none overflow-y-auto custom-scrollbar"
-          aria-label="Script optimization and cue settings"
+          className="fixed inset-0 z-50 sm:hidden flex items-end bg-black/55 backdrop-blur-xs"
+          onClick={() => setIsOptionsOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Director Options"
         >
-          {/* Group 1: Optimize VO */}
-          <div className="space-y-2">
-            <div>
-              <p className="font-semibold text-[var(--studio-ink)]">Optimize VO Rules</p>
-              <p className="text-[11px] text-[var(--studio-ink-muted)]">Tag mode &amp; pronunciation cleanup</p>
+          <div
+            className="w-full max-h-[82dvh] flex flex-col bg-[var(--studio-paper)] rounded-t-3xl border-t border-[var(--studio-rule)] shadow-2xl overflow-hidden safe-pb"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
+              <span className="w-10 h-1 rounded-full bg-[var(--studio-btn-border)]" />
             </div>
-            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--studio-well)] border border-[var(--studio-rule)]">
+            <div className="px-4 py-2.5 flex items-center justify-between border-b border-[var(--studio-rule)] shrink-0">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[var(--studio-accent-text)]" />
+                <h2 className="text-sm font-semibold text-[var(--studio-ink)]">Cue &amp; VO Options</h2>
+              </div>
               <button
                 type="button"
-                disabled={disabled || isOptimizing}
-                onClick={() => onOptimizeTagModeChange('flexible')}
-                className={`px-2 py-1.5 rounded-md font-semibold whitespace-nowrap transition-colors ${
-                  optimizeTagMode === 'flexible'
-                    ? 'bg-[var(--studio-accent)] text-white shadow-xs'
-                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                }`}
+                onClick={() => setIsOptionsOpen(false)}
+                aria-label="Close options"
+                className="w-9 h-9 rounded-xl bg-[var(--studio-well)] flex items-center justify-center text-[var(--studio-ink-muted)]"
               >
-                Flexible
+                <X className="w-4 h-4" />
               </button>
+            </div>
+            <div className="p-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
+              {renderOptionsContent()}
+            </div>
+            <div className="px-4 pt-2.5 pb-3 border-t border-[var(--studio-rule)] shrink-0">
               <button
                 type="button"
-                disabled={disabled || isOptimizing}
-                onClick={() => onOptimizeTagModeChange('six-tag')}
-                className={`px-2 py-1.5 rounded-md font-semibold whitespace-nowrap transition-colors ${
-                  optimizeTagMode === 'six-tag'
-                    ? 'bg-[var(--studio-accent)] text-white shadow-xs'
-                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                }`}
+                onClick={() => setIsOptionsOpen(false)}
+                className="w-full min-h-[42px] rounded-xl bg-[var(--studio-accent)] text-white text-sm font-semibold"
               >
-                Strict 6-Tag
+                Done
               </button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <label className="inline-flex items-center gap-1.5 text-[var(--studio-ink)] font-medium cursor-pointer select-none whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={optimizeUseIpa}
-                  onChange={(e) => onOptimizeUseIpaChange(e.target.checked)}
-                  className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)]"
-                />
-                <span>Selective /IPA/</span>
-              </label>
-              <select
-                value={optimizeNumberLanguage}
-                onChange={(e) => onOptimizeNumberLanguageChange(e.target.value as ScriptNumberLanguage)}
-                aria-label="Spoken number style"
-                className="px-2 py-1 rounded-lg border border-[var(--studio-btn-border)] bg-[var(--studio-btn)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35"
-              >
-                <option value="english">English numbers</option>
-                <option value="natural">Natural numbers</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Group 2: Cue Density */}
-          <div className="space-y-2 md:border-l md:border-[var(--studio-rule)] md:pl-3">
-            <div>
-              <p className="font-semibold text-[var(--studio-ink)]">Cue Density</p>
-              <p className="text-[11px] text-[var(--studio-ink-muted)]">How often Auto Cues adds marks</p>
-            </div>
-            <div
-              className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-well)] border border-[var(--studio-rule)]"
-              role="radiogroup"
-              aria-label="Emotion cue intensity"
-            >
-              {INTENSITY_OPTIONS.map((opt) => {
-                const selected = intensity === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    disabled={disabled || isTagging || isOptimizing}
-                    onClick={() => onIntensityChange(opt.value)}
-                    className={`px-2 py-1.5 rounded-md font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
-                      selected
-                        ? 'bg-[var(--studio-accent)] text-white shadow-xs'
-                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            {tagCount > 0 && (
-              <button
-                type="button"
-                onClick={onStripTags}
-                disabled={disabled}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-[11px] font-semibold text-[var(--studio-tally)] hover:bg-[var(--studio-tally)]/10 hover:border-[var(--studio-tally)]/40 transition-colors"
-              >
-                <Eraser className="w-3 h-3" />
-                <span>Strip all {tagCount} cues</span>
-              </button>
-            )}
-          </div>
-
-          {/* Group 3: Pitch Expression */}
-          <div className="space-y-2 md:border-l md:border-[var(--studio-rule)] md:pl-3">
-            <div>
-              <p className="font-semibold text-[var(--studio-ink)]">Pitch Expression</p>
-              <p className="text-[11px] text-[var(--studio-ink-muted)]">Strength of vocal pitch swings</p>
-            </div>
-            <div
-              className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-well)] border border-[var(--studio-rule)]"
-              role="radiogroup"
-              aria-label="Pitch expression level"
-            >
-              {PITCH_OPTIONS.map((opt) => {
-                const selected = pitchExpression === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    disabled={disabled}
-                    title={opt.hint}
-                    onClick={() => onPitchExpressionChange(opt.value)}
-                    className={`px-2 py-1.5 rounded-md font-semibold transition-all whitespace-nowrap disabled:opacity-50 ${
-                      selected
-                        ? 'bg-[var(--studio-accent)] text-white shadow-xs'
-                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug">
-              {PITCH_OPTIONS.find((o) => o.value === pitchExpression)?.hint}
-            </p>
           </div>
         </div>
       )}
 
-      {/* Director feedback line */}
+      {/* Slim Director feedback line */}
       {directorNote && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-xs">
-          <div className="text-[var(--studio-ink)] min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--studio-accent-soft)] text-xs">
+          <div className="text-[var(--studio-ink)] min-w-0 flex-1 truncate">
             <span className="font-semibold text-[var(--studio-accent-text)]">
               {activeCharacterLabel}
             </span>
-            <span aria-hidden="true" className="mx-1.5 text-[var(--studio-ink-muted)]">
-              ·
-            </span>
+            <span aria-hidden="true" className="mx-1.5 text-[var(--studio-ink-muted)]">·</span>
             <span>{directorNote}</span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {onUndoDirector && (
               <button
                 type="button"
                 onClick={onUndoDirector}
-                className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[30px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-lg bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-accent-text)] whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Undo</span>
@@ -542,7 +763,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
               type="button"
               onClick={onDismissNote}
               aria-label="Dismiss emotion director note"
-              className="p-1.5 min-w-[30px] min-h-[30px] flex items-center justify-center rounded-lg text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-well)]"
+              className="p-1 min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -550,155 +771,47 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
         </div>
       )}
 
-      {/* Searchable 600+ Cue Library Drawer */}
+      {/* Desktop Inline Cue Library Drawer */}
       {isPaletteOpen && (
-        <div className="pt-3 mt-1 border-t border-[var(--studio-rule)] space-y-2.5 rounded-xl bg-[var(--studio-paper)] p-3 border max-h-[42dvh] sm:max-h-none overflow-y-auto custom-scrollbar">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--studio-ink-muted)] pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`Search ${allTags.length} cues (e.g. whisper, noir, laugh, pause)...`}
-                aria-label="Search emotion tags"
-                className="w-full pl-8 pr-3 py-1.5 min-h-[38px] rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35 focus:border-[var(--studio-accent)]"
-              />
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--studio-ink-muted)] whitespace-nowrap shrink-0">
-              {filteredTags.length} shown · click to insert
-            </span>
-          </div>
+        <div className="hidden sm:block rounded-xl bg-[var(--studio-well)]/65 p-3 border border-[var(--studio-rule)]">
+          {renderPaletteContent(false)}
+        </div>
+      )}
 
-          {newScriptTags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-[var(--studio-ink-muted)] mr-1">
-                New in script:
-              </span>
-              {newScriptTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => onSaveCustomTag(tag, 'Saved from script')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[28px] rounded-lg border border-[var(--studio-accent)]/40 text-xs font-mono text-[var(--studio-accent-text)] bg-[var(--studio-accent-soft)] hover:bg-[var(--studio-accent)]/20 transition-colors"
-                  title={`Save [${tag}] to My Tags library`}
-                >
-                  <BookmarkPlus className="w-3 h-3" />
-                  <span>[{tag}]</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!searchQuery.trim() && (
-            <div
-              role="tablist"
-              aria-label="Emotion tag categories"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible pb-0.5"
-            >
-              {(['All', ...ALL_EMOTION_TAG_TABS] as TabFilter[]).map((tab) => {
-                const selected = activeTab === tab;
-                const count = categoryCounts[tab] ?? 0;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setActiveTab(tab)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
-                      selected
-                        ? 'bg-[var(--studio-accent)] text-white'
-                        : 'bg-[var(--studio-well)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-[var(--studio-rule)]'
-                    }`}
-                  >
-                    <span>{tab}</span>
-                    <span
-                      className={`font-mono text-[11px] tabular-nums ${
-                        selected ? 'text-white/85' : 'text-[var(--studio-ink-muted)]'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
+      {/* Mobile Native Bottom Sheet for Cue Library */}
+      {isPaletteOpen && (
+        <div
+          className="fixed inset-0 z-50 sm:hidden flex items-end bg-black/55 backdrop-blur-xs"
+          onClick={() => setIsPaletteOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Insert Cue Library"
+        >
           <div
-            className="flex flex-wrap gap-1.5 max-h-36 sm:max-h-44 overflow-y-auto custom-scrollbar pr-1 py-0.5"
-            role="group"
-            aria-label={searchQuery.trim() ? 'Search results' : `${activeTab} tags`}
+            className="w-full max-h-[85dvh] flex flex-col bg-[var(--studio-paper)] rounded-t-3xl border-t border-[var(--studio-rule)] shadow-2xl overflow-hidden safe-pb"
+            onClick={(e) => e.stopPropagation()}
           >
-            {filteredTags.length === 0 ? (
-              <p className="text-xs text-[var(--studio-ink-muted)] py-3">
-                {activeTab === 'My Tags' && !searchQuery.trim()
-                  ? 'No saved custom cues yet. Type any cue below to insert and save it.'
-                  : 'No matching cues found. Type it below to insert and save it to My Tags.'}
-              </p>
-            ) : (
-              filteredTags.map((item) => (
-                <div key={`${item.category}-${item.tag}`} className="inline-flex items-center">
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onInsertTag(`[${item.tag}]`)}
-                    title={`${item.category} · ${item.hint}`}
-                    className={`px-2.5 py-1 min-h-[30px] border text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
-                      item.isCustom ? 'rounded-l-lg border-r-0' : 'rounded-lg'
-                    } ${KIND_BUTTON_STYLES[item.kind]}`}
-                  >
-                    [{item.tag}]
-                  </button>
-                  {item.isCustom && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCustomTag(item.tag)}
-                      title={`Delete [${item.tag}] from My Tags`}
-                      aria-label={`Delete custom tag ${item.tag}`}
-                      className={`px-1.5 py-1 min-h-[30px] rounded-r-lg border text-xs transition-colors flex items-center ${KIND_BUTTON_STYLES[item.kind]} hover:text-[var(--studio-tally)]`}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              ))
-            )}
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
+              <span className="w-10 h-1 rounded-full bg-[var(--studio-btn-border)]" />
+            </div>
+            <div className="px-4 py-2.5 flex items-center justify-between border-b border-[var(--studio-rule)] shrink-0">
+              <div className="flex items-center gap-2">
+                <Tag className="w-4 h-4 text-[var(--studio-accent-text)]" />
+                <h2 className="text-sm font-semibold text-[var(--studio-ink)]">Insert Performance Cue</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPaletteOpen(false)}
+                aria-label="Close cue library"
+                className="w-9 h-9 rounded-xl bg-[var(--studio-well)] flex items-center justify-center text-[var(--studio-ink-muted)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto custom-scrollbar flex-1 min-h-0">
+              {renderPaletteContent(true)}
+            </div>
           </div>
-
-          <form
-            onSubmit={handleCustomSubmit}
-            className="flex flex-wrap items-center gap-2.5 pt-2.5 border-t border-[var(--studio-rule)]"
-          >
-            <input
-              type="text"
-              value={customTagInput}
-              onChange={(e) => setCustomTagInput(e.target.value)}
-              placeholder="New cue (e.g. hushed awe, heavy accent)..."
-              aria-label="Custom emotion tag"
-              maxLength={46}
-              className="flex-1 min-w-[180px] px-3 py-1.5 min-h-[38px] rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--studio-accent)]/35"
-            />
-            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--studio-ink-muted)] cursor-pointer whitespace-nowrap select-none">
-              <input
-                type="checkbox"
-                checked={saveToLibrary}
-                onChange={(e) => setSaveToLibrary(e.target.checked)}
-                className="rounded border-[var(--studio-btn-border)] accent-[var(--studio-accent)]"
-              />
-              <span>Save to My Tags</span>
-            </label>
-            <button
-              type="submit"
-              disabled={disabled || !customTagInput.trim()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white shadow-xs transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Insert</span>
-            </button>
-          </form>
         </div>
       )}
     </div>

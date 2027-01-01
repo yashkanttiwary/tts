@@ -1703,7 +1703,7 @@ export default function App() {
         <header className="relative z-30 w-full px-3 sm:px-5 py-2 sm:py-2.5 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)]/95 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0">
           {/* Zone 1: Brand icon + concise wordmark */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[var(--studio-accent)] text-white flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-8 h-8 rounded-xl studio-primary-cta flex items-center justify-center shrink-0">
               <Radio className="w-4 h-4" />
             </div>
             <div className="flex items-center gap-2 min-w-0">
@@ -1827,13 +1827,13 @@ export default function App() {
           </div>
         </header>
 
-        {/* Main Viewport-Constrained Studio Workspace: Native Tabs on Mobile, 2-Column 1→2→3 on Desktop */}
-        <main className="flex-1 w-full max-w-[1600px] mx-auto px-2.5 pt-2 pb-2 sm:px-4 sm:pt-3 sm:pb-3 flex flex-col lg:grid lg:grid-cols-[292px_minmax(0,1fr)] gap-2.5 lg:gap-3 min-h-0 overflow-hidden">
+        {/* Main Viewport-Constrained Studio Workspace: Edge-to-edge native tabs on Mobile, 2-Column 1→2→3 on Desktop */}
+        <main className="flex-1 w-full max-w-[1600px] mx-auto px-0 pt-0 pb-0 lg:px-4 lg:pt-3 lg:pb-3 flex flex-col lg:grid lg:grid-cols-[292px_minmax(0,1fr)] gap-0 lg:gap-3 min-h-0 overflow-hidden">
           {/* Left Studio Rail / Mobile Voice Tab */}
           <aside
             className={`${
               mobileTab === 'voice' ? 'flex' : 'hidden'
-            } lg:flex flex-col flex-1 lg:flex-none lg:h-full min-h-0 overflow-hidden studio-card rounded-2xl`}
+            } lg:flex flex-col flex-1 lg:flex-none lg:h-full min-h-0 overflow-hidden bg-[var(--studio-paper)] lg:studio-card lg:rounded-2xl`}
           >
             {/* Step 1: Voice Cast (scrollable inside rail & full-height on mobile Voice tab) */}
             <div className="p-3.5 flex flex-col flex-1 min-h-0">
@@ -1997,7 +1997,7 @@ export default function App() {
               aria-label="Voice Direction and Delivery Style"
               className={`${
                 mobileTab === 'style' ? 'flex flex-1 min-h-0' : 'hidden'
-              } lg:flex lg:flex-none lg:shrink-0 flex-col studio-card rounded-2xl overflow-hidden`}
+              } lg:flex lg:flex-none lg:shrink-0 flex-col bg-[var(--studio-paper)] lg:studio-card lg:rounded-2xl overflow-hidden`}
             >
               <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 shrink-0">
                 <button
@@ -2165,14 +2165,14 @@ export default function App() {
               aria-label="Script Editor"
               className={`${
                 mobileTab === 'script' ? 'flex flex-1 min-h-0' : 'hidden'
-              } lg:flex lg:flex-1 lg:min-h-0 flex-col studio-card rounded-2xl overflow-hidden`}
+              } lg:flex lg:flex-1 lg:min-h-0 flex-col bg-[var(--studio-paper)] lg:studio-card lg:rounded-2xl overflow-hidden`}
             >
-              {/* Mobile Quick Context Strip: instantly see & switch Voice or Style from Script tab */}
-              <div className="grid lg:hidden grid-cols-2 gap-1.5 px-2.5 pt-2.5 pb-2 border-b border-[var(--studio-rule-soft)] bg-[var(--studio-paper)] shrink-0">
+              {/* Mobile Quick Context Strip: clean borderless tonal pills to switch Voice or Style */}
+              <div className="grid lg:hidden grid-cols-2 gap-1.5 px-2.5 py-2 border-b border-[var(--studio-rule-soft)] bg-[var(--studio-paper)] shrink-0">
                 <button
                   type="button"
                   onClick={() => setMobileTab('voice')}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] text-left min-w-0 active:scale-[0.98] transition-all"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-well)] text-left min-w-0 active:scale-[0.98] transition-all"
                 >
                   <Mic className="w-3.5 h-3.5 text-[var(--studio-accent-text)] shrink-0" />
                   <span className="flex-1 min-w-0 truncate text-xs font-semibold text-[var(--studio-ink)]">
@@ -2186,7 +2186,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setMobileTab('style')}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] text-left min-w-0 active:scale-[0.98] transition-all"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-well)] text-left min-w-0 active:scale-[0.98] transition-all"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--studio-accent-text)] shrink-0" />
                   <span className="flex-1 min-w-0 truncate text-xs font-semibold text-[var(--studio-ink)]">
@@ -2325,9 +2325,9 @@ export default function App() {
                 disabled={isGenerating}
               />
 
-              {/* Optimization Audit Panel */}
+              {/* Compact Optimization Audit Bar (bottom sheet on mobile, collapsible on desktop) */}
               {optimizationResult && (
-                <div className="shrink-0 max-h-[34vh] overflow-y-auto custom-scrollbar">
+                <div className="shrink-0">
                   <ScriptOptimizerPanel
                     result={optimizationResult}
                     onRestoreOriginal={handleRestoreOptimizedOriginal}
@@ -2392,13 +2392,13 @@ export default function App() {
                 )}
 
                 {isGenerating && currentSegmentPreview && (
-                  <div className="mx-4 mb-3 px-3.5 py-2.5 rounded-xl bg-[var(--studio-well)] border border-[var(--studio-rule)] shadow-xs pointer-events-none shrink-0">
-                    <p className="text-xs font-mono font-semibold text-[var(--studio-tally)] mb-0.5 tabular-nums">
-                      Recording Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} of {Math.max(1, totalChunksCount)}
-                    </p>
-                    <p className="text-xs text-[var(--studio-ink)] leading-relaxed line-clamp-2">
+                  <div className="px-3.5 py-1.5 border-t border-[var(--studio-rule-soft)] bg-[var(--studio-well)]/60 flex items-center gap-2 text-xs pointer-events-none shrink-0 min-w-0">
+                    <span className="font-mono font-semibold text-[var(--studio-tally)] tabular-nums whitespace-nowrap shrink-0">
+                      Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))}/{Math.max(1, totalChunksCount)}
+                    </span>
+                    <span className="text-[var(--studio-ink-muted)] truncate flex-1 min-w-0">
                       {currentSegmentPreview}
-                    </p>
+                    </span>
                   </div>
                 )}
               </div>
@@ -2491,10 +2491,12 @@ export default function App() {
           className="relative z-20 w-full shrink-0 border-t border-[var(--studio-rule)] tape-deck-surface"
         >
           {isGenerating && (
-            <div className="absolute left-0 right-0 top-0 h-1 bg-[var(--studio-rule)] overflow-hidden">
+            <div className="hidden md:block absolute left-0 right-0 top-0 h-0.5 bg-[var(--studio-rule)] overflow-hidden">
               <div
-                className="h-full bg-[var(--studio-tally)] transition-[width] duration-300 ease-out"
-                style={{ width: `${progress}%` }}
+                className={`h-full transition-[width] duration-300 ease-out ${
+                  isRateLimit ? 'bg-[var(--studio-brass)]' : 'bg-[var(--studio-tally)]'
+                }`}
+                style={{ width: `${Math.max(2, progress)}%` }}
               />
             </div>
           )}
@@ -2534,56 +2536,91 @@ export default function App() {
                     }}
                   />
                 ) : isGenerating ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-3 min-w-0">
+                    {/* Mobile + Desktop Live Progress Info */}
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <TapeDeckVisualizer
-                        analyser={analyserRef.current}
-                        isActive={livePreview && !isPreviewPaused}
-                        isRecording
-                        isDarkMode={isDarkMode}
-                        progress={progress}
-                        compact
-                      />
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="text-xs font-mono font-semibold text-[var(--studio-ink)] tabular-nums">
-                          Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} / {Math.max(1, totalChunksCount)}
-                          <span className="mx-2 text-[var(--studio-ink-muted)]">·</span>
-                          {Math.round(progress)}%
-                          {activeKeyIndex !== null && (
-                            <>
-                              <span className="mx-2 text-[var(--studio-ink-muted)]">·</span>
-                              <span className="text-[var(--studio-accent-text)]">Key {activeKeyIndex}</span>
-                            </>
-                          )}
-                        </p>
+                      {/* Desktop canvas visualizer only (never squeezes mobile text!) */}
+                      <div className="hidden md:block shrink-0">
+                        <TapeDeckVisualizer
+                          analyser={analyserRef.current}
+                          isActive={livePreview && !isPreviewPaused}
+                          isRecording
+                          isDarkMode={isDarkMode}
+                          progress={progress}
+                          compact
+                        />
+                      </div>
+
+                      {/* Mobile animated equalizer bars */}
+                      <div
+                        aria-hidden="true"
+                        className="flex md:hidden items-end gap-[3px] h-7 px-2 py-1 rounded-xl bg-[var(--studio-tally)]/12 shrink-0"
+                      >
+                        {[0, 120, 240, 90].map((delay, idx) => (
+                          <span
+                            key={idx}
+                            className={`w-[3px] rounded-full bg-[var(--studio-tally)] ${
+                              isPreviewPaused ? 'eq-bar-paused h-full' : 'eq-bar h-full'
+                            }`}
+                            style={{ animationDelay: `${delay}ms` }}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <p className="text-xs sm:text-[13px] font-semibold text-[var(--studio-ink)] tabular-nums truncate">
+                            Take {Math.min(processedChunks + 1, Math.max(1, totalChunksCount))} of {Math.max(1, totalChunksCount)}
+                            {activeKeyIndex !== null && (
+                              <span className="ml-2 font-mono text-[11px] font-medium text-[var(--studio-accent-text)]">
+                                · Key {activeKeyIndex}
+                              </span>
+                            )}
+                          </p>
+                          <span className="font-mono text-xs font-semibold tabular-nums text-[var(--studio-tally)] shrink-0">
+                            {Math.round(progress)}%
+                          </span>
+                        </div>
+
+                        {/* Crisp linear progress track visible directly above controls */}
+                        <div className="w-full h-1.5 rounded-full bg-[var(--studio-rule)] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-[width] duration-300 ease-out ${
+                              isRateLimit ? 'bg-[var(--studio-brass)]' : 'recording-progress-fill'
+                            }`}
+                            style={{ width: `${Math.max(3, progress)}%` }}
+                          />
+                        </div>
+
                         <p
-                          className={`text-xs truncate flex items-center gap-1.5 ${
+                          className={`text-[11px] sm:text-xs truncate flex items-center gap-1.5 ${
                             isRateLimit
                               ? 'text-[var(--studio-brass)] font-semibold'
                               : 'text-[var(--studio-ink-muted)]'
                           }`}
                         >
                           {isRateLimit ? (
-                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <Clock className="w-3 h-3 shrink-0" />
                           ) : (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--studio-tally)]" />
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-[var(--studio-tally)]" />
                           )}
                           <span className="truncate">{progressMessage || 'Synthesizing take...'}</span>
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    {/* Clean single-line action row — zero overlap on 360px phones */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full md:w-auto">
                       {livePreview && (
                         <button
                           type="button"
                           onClick={togglePreviewPause}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all"
+                          className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[38px] md:min-h-[36px] rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] transition-all active:scale-[0.98] whitespace-nowrap"
                         >
                           {isPreviewPaused ? (
-                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                           ) : (
-                            <Pause className="w-3.5 h-3.5 fill-current" />
+                            <Pause className="w-3.5 h-3.5 fill-current shrink-0" />
                           )}
                           <span>{isPreviewPaused ? 'Resume' : 'Pause'}</span>
                         </button>
@@ -2593,11 +2630,12 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleSkipKey}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] shadow-xs transition-all"
+                          className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[38px] md:min-h-[36px] rounded-xl bg-[var(--studio-btn)] border border-[var(--studio-btn-border)] text-xs font-semibold text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)] transition-all active:scale-[0.98] whitespace-nowrap"
                           title="Force switch to another API key"
                         >
-                          <FastForward className="w-3.5 h-3.5" />
-                          <span>Skip Key</span>
+                          <FastForward className="w-3.5 h-3.5 shrink-0" />
+                          <span>Skip</span>
+                          <span className="hidden sm:inline">Key</span>
                         </button>
                       )}
 
@@ -2605,20 +2643,21 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleDownloadPartial}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-ready-soft)] border border-[var(--studio-ready)]/35 text-[var(--studio-ready)] text-xs font-semibold hover:bg-[var(--studio-ready)]/18 transition-all"
+                          className="flex-1 md:flex-none inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 min-h-[38px] md:min-h-[36px] rounded-xl bg-[var(--studio-ready-soft)] border border-[var(--studio-ready)]/35 text-[var(--studio-ready)] text-xs font-semibold hover:bg-[var(--studio-ready)]/18 transition-all active:scale-[0.98] whitespace-nowrap"
                           title="Download segments generated so far"
                         >
-                          <Save className="w-3.5 h-3.5" />
-                          <span>Save Partial ({processedChunks})</span>
+                          <Save className="w-3.5 h-3.5 shrink-0" />
+                          <span className="sm:hidden">Save ({processedChunks})</span>
+                          <span className="hidden sm:inline">Save Partial ({processedChunks})</span>
                         </button>
                       )}
 
                       <button
                         type="button"
                         onClick={handleStop}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl bg-[var(--studio-tally-bg)] hover:bg-[var(--studio-tally-hover)] text-white text-xs font-semibold shadow-xs transition-all active:scale-[0.98]"
+                        className="flex-1 md:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 min-h-[38px] md:min-h-[36px] rounded-xl bg-[var(--studio-tally-bg)] hover:bg-[var(--studio-tally-hover)] text-white text-xs font-semibold shadow-xs transition-all active:scale-[0.98] whitespace-nowrap"
                       >
-                        <StopCircle className="w-4 h-4" />
+                        <StopCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>Stop</span>
                       </button>
                     </div>
@@ -2715,10 +2754,10 @@ export default function App() {
                     type="button"
                     onClick={handleGenerate}
                     disabled={!text.trim()}
-                    className={`flex-1 md:flex-none md:w-auto px-5 sm:px-6 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--studio-accent)] dark:focus-visible:ring-offset-[#16161A] ${
+                    className={`flex-1 md:flex-none md:w-auto px-5 sm:px-6 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--studio-accent)] dark:focus-visible:ring-offset-[#101217] ${
                       !text.trim()
                         ? 'bg-[var(--studio-well)] border border-[var(--studio-rule)] text-[var(--studio-ink-muted)] cursor-not-allowed'
-                        : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-white'
+                        : 'studio-primary-cta'
                     }`}
                   >
                     {status === TTSStatus.SUCCESS ? (
