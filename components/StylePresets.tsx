@@ -228,9 +228,9 @@ const StylePresets: React.FC<StylePresetsProps> = ({
       {/* Unified Framed Category + Preset Container so ownership is unmistakable */}
       <div className="rounded-xl border border-[var(--studio-rule)] bg-[var(--studio-well)] overflow-hidden">
         {/* Category Segmented Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)]/60">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 px-3 py-2 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)]/60">
           <div
-            className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar py-0.5"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:custom-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 py-0.5 max-w-full min-w-0"
             role="tablist"
             aria-label="Voice style categories"
           >
@@ -249,7 +249,7 @@ const StylePresets: React.FC<StylePresetsProps> = ({
                     setConfirmDeleteId(null);
                   }}
                   disabled={disabled}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:opacity-50 ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] sm:min-h-[34px] rounded-lg text-xs font-semibold transition-all whitespace-nowrap shrink-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--studio-accent)] disabled:opacity-50 ${
                     isTabActive
                       ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] shadow-xs border border-transparent'
                       : 'bg-[var(--studio-btn)] text-[var(--studio-ink-muted)] border border-[var(--studio-rule)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-btn-border)] hover:bg-[var(--studio-btn-hover)]'
@@ -271,7 +271,7 @@ const StylePresets: React.FC<StylePresetsProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
             <button
               type="button"
               disabled={disabled}

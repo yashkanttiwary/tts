@@ -102,7 +102,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   };
 
   return (
-    <div className="flex flex-col lg:flex-1 lg:min-h-0 space-y-2.5">
+    <div className="flex flex-col flex-1 min-h-0 space-y-2.5">
       {/* Section Header */}
       <div className="flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -154,7 +154,7 @@ const VoiceSelector: React.FC<VoiceSelectorProps> = ({
       )}
 
       <div
-        className="max-h-[260px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto custom-scrollbar space-y-1 pr-0.5"
+        className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5"
         role="radiogroup"
         aria-label="Voice Persona"
       >

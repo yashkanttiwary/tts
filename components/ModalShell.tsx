@@ -111,7 +111,7 @@ const ModalShell: React.FC<ModalShellProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${backdropClassName}`}
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 ${backdropClassName}`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -120,9 +120,12 @@ const ModalShell: React.FC<ModalShellProps> = ({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`relative w-full ${maxWidthClass} bg-[var(--studio-paper)] rounded-2xl border border-[var(--studio-rule)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh] outline-none ${containerClassName}`}
+        className={`relative w-full ${maxWidthClass} bg-[var(--studio-paper)] rounded-t-3xl sm:rounded-2xl border border-b-0 sm:border-b border-[var(--studio-rule)] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[88vh] pb-[env(safe-area-inset-bottom)] sm:pb-0 outline-none ${containerClassName}`}
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="sm:hidden flex justify-center pt-2 pb-1 shrink-0" aria-hidden="true">
+          <span className="w-10 h-1 rounded-full bg-[var(--studio-btn-border)]" />
+        </div>
         {children}
       </div>
     </div>

@@ -209,9 +209,13 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
       className="border-b border-[var(--studio-rule)] bg-[var(--studio-well)]/60 px-3 sm:px-4 py-2 space-y-2 shrink-0"
       aria-label="Emotion Direction Controls"
     >
-      {/* Calm Single-Row Primary Workflow Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+      {/* Primary Workflow Bar: crisp 1-row app toolbar on mobile, relaxed inline row on desktop */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+        <div
+          className={`grid ${
+            tagCount > 0 ? 'grid-cols-5' : 'grid-cols-4'
+          } sm:flex sm:flex-wrap sm:items-center gap-1 sm:gap-1.5 min-w-0 flex-1`}
+        >
           <button
             type="button"
             onClick={isOptimizing && onCancelOptimize ? onCancelOptimize : onOptimizeScript}
@@ -221,17 +225,19 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 ? 'Cancel script optimization'
                 : 'Clean and prepare your script for TTS (Hindi/Hinglish, selective /IPA/, and natural delivery cues)'
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+            className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-hover)] text-[var(--studio-accent-ink)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap sm:shrink-0"
           >
             {isOptimizing ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{onCancelOptimize ? 'Cancel' : 'Optimizing...'}</span>
+                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin shrink-0" />
+                <span className="sm:hidden">{onCancelOptimize ? 'Stop' : 'Wait'}</span>
+                <span className="hidden sm:inline">{onCancelOptimize ? 'Cancel' : 'Optimizing...'}</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Optimize VO</span>
+                <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="sm:hidden">Optimize</span>
+                <span className="hidden sm:inline">Optimize VO</span>
               </>
             )}
           </button>
@@ -245,17 +251,19 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
                 ? 'Cancel emotion directing'
                 : `Automatically add [emotion] cues matched to ${activeCharacterLabel}`
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-accent)]/45 text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+            className="flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold bg-[var(--studio-btn)] border border-[var(--studio-accent)]/45 text-[var(--studio-accent-text)] hover:bg-[var(--studio-accent-soft)] shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap sm:shrink-0"
           >
             {isTagging ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>{onCancelAutoTag ? 'Cancel' : 'Directing...'}</span>
+                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin shrink-0" />
+                <span className="sm:hidden">{onCancelAutoTag ? 'Stop' : 'Wait'}</span>
+                <span className="hidden sm:inline">{onCancelAutoTag ? 'Cancel' : 'Directing...'}</span>
               </>
             ) : (
               <>
-                <Wand2 className="w-3.5 h-3.5" />
-                <span>{tagCount > 0 ? 'Re-tag Cues' : 'Auto Cues'}</span>
+                <Wand2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="sm:hidden">{tagCount > 0 ? 'Re-tag' : 'Auto Cues'}</span>
+                <span className="hidden sm:inline">{tagCount > 0 ? 'Re-tag Cues' : 'Auto Cues'}</span>
               </>
             )}
           </button>
@@ -271,14 +279,15 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
             }}
             disabled={disabled}
             aria-expanded={isPaletteOpen}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50 ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap sm:shrink-0 disabled:opacity-50 ${
               isPaletteOpen
                 ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                 : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
             }`}
           >
-            <Tag className="w-3.5 h-3.5" />
-            <span>Insert Cue</span>
+            <Tag className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span className="sm:hidden">Cue</span>
+            <span className="hidden sm:inline">Insert Cue</span>
           </button>
 
           {tagCount > 0 && (
@@ -286,7 +295,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
               type="button"
               onClick={onToggleTagView}
               disabled={disabled}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50 ${
+              className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-[10px] sm:text-xs font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap sm:shrink-0 disabled:opacity-50 ${
                 isTagView
                   ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                   : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
@@ -294,21 +303,46 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
             >
               {isTagView ? (
                 <>
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Edit Text</span>
+                  <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <span className="sm:hidden">Edit</span>
+                  <span className="hidden sm:inline">Edit Text</span>
                 </>
               ) : (
                 <>
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>View Cues ({tagCount})</span>
+                  <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <span className="sm:hidden">Cues ({tagCount})</span>
+                  <span className="hidden sm:inline">View Cues ({tagCount})</span>
                 </>
               )}
             </button>
           )}
+
+          {/* Mobile inline Options button inside the 1-row grid */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsOptionsOpen((prev) => {
+                const next = !prev;
+                if (next) setIsPaletteOpen(false);
+                return next;
+              });
+            }}
+            disabled={disabled}
+            aria-expanded={isOptionsOpen}
+            aria-label="Toggle cue and optimization options"
+            className={`flex sm:hidden flex-col items-center justify-center gap-0.5 px-1 py-1.5 min-h-[44px] rounded-xl text-[10px] font-semibold border shadow-xs transition-all active:scale-[0.98] whitespace-nowrap disabled:opacity-50 ${
+              isOptionsOpen
+                ? 'bg-[var(--studio-accent-soft)] border-[var(--studio-accent)]/50 text-[var(--studio-accent-text)]'
+                : 'bg-[var(--studio-btn)] border-[var(--studio-btn-border)] text-[var(--studio-ink)] hover:bg-[var(--studio-btn-hover)]'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4 shrink-0" />
+            <span>Options</span>
+          </button>
         </div>
 
-        {/* Calm Options Disclosure (keeps active defaults readable at a glance) */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Desktop right-aligned Options Disclosure */}
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -339,7 +373,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
       {/* Structured 3-Column Options Drawer */}
       {isOptionsOpen && (
         <div
-          className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-xs"
+          className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 rounded-xl bg-[var(--studio-paper)] border border-[var(--studio-rule)] text-xs max-h-[38dvh] md:max-h-none overflow-y-auto custom-scrollbar"
           aria-label="Script optimization and cue settings"
         >
           {/* Group 1: Optimize VO */}
@@ -518,7 +552,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
 
       {/* Searchable 600+ Cue Library Drawer */}
       {isPaletteOpen && (
-        <div className="pt-3 mt-1 border-t border-[var(--studio-rule)] space-y-3 rounded-xl bg-[var(--studio-paper)] p-3 border">
+        <div className="pt-3 mt-1 border-t border-[var(--studio-rule)] space-y-2.5 rounded-xl bg-[var(--studio-paper)] p-3 border max-h-[42dvh] sm:max-h-none overflow-y-auto custom-scrollbar">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[180px]">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--studio-ink-muted)] pointer-events-none" />
@@ -560,7 +594,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
             <div
               role="tablist"
               aria-label="Emotion tag categories"
-              className="flex flex-wrap items-center gap-1.5"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible pb-0.5"
             >
               {(['All', ...ALL_EMOTION_TAG_TABS] as TabFilter[]).map((tab) => {
                 const selected = activeTab === tab;
@@ -593,7 +627,7 @@ const EmotionToolbar: React.FC<EmotionToolbarProps> = ({
           )}
 
           <div
-            className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto custom-scrollbar pr-1 py-0.5"
+            className="flex flex-wrap gap-1.5 max-h-36 sm:max-h-44 overflow-y-auto custom-scrollbar pr-1 py-0.5"
             role="group"
             aria-label={searchQuery.trim() ? 'Search results' : `${activeTab} tags`}
           >
