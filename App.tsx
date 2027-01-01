@@ -2200,21 +2200,15 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Script Header Bar — crisp single row on mobile & desktop */}
-              <div className="px-3 sm:px-4 py-2 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)] flex items-center justify-between gap-2 shrink-0 min-w-0">
+              {/* Script Header Bar — desktop only (reclaims ~48px on mobile & eliminates duplicate count) */}
+              <div className="hidden lg:flex px-4 py-2 border-b border-[var(--studio-rule)] bg-[var(--studio-paper)] items-center justify-between gap-2 shrink-0 min-w-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <div className="hidden sm:flex w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] items-center justify-center shrink-0">
+                  <div className="w-7 h-7 rounded-lg bg-[var(--studio-accent-soft)] text-[var(--studio-accent-text)] flex items-center justify-center shrink-0">
                     <FileEdit className="w-3.5 h-3.5" />
                   </div>
-                  <div className="flex items-baseline gap-2 min-w-0 truncate">
-                    <h2 className="hidden sm:inline text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono shrink-0">
-                      3 · Script
-                    </h2>
-                    <span className="text-[11px] sm:text-xs font-mono text-[var(--studio-ink-muted)] tabular-nums truncate">
-                      {wordCount.toLocaleString()}w · {estDurationLabel}
-                      {emotionTagCount > 0 ? ` · ${emotionTagCount}c` : ''}
-                    </span>
-                  </div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)] font-mono shrink-0">
+                    3 · Script
+                  </h2>
                 </div>
 
                 <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -2355,12 +2349,34 @@ export default function App() {
                   onBlur={saveEditorSelection}
                   onKeyUp={saveEditorSelection}
                   onMouseUp={saveEditorSelection}
-                  data-placeholder="Write or paste your script here — or tap Import above."
+                  data-placeholder="Write or paste your script here..."
                   className={`rich-text-editor flex-1 min-h-0 w-full px-4 py-3 sm:px-6 sm:py-5 text-[15px] sm:text-base leading-[1.7] sm:leading-[1.8] text-[var(--studio-ink)] focus:outline-none overflow-y-auto custom-scrollbar ${
                     isTagView && emotionTagCount > 0 ? 'hidden' : ''
                   }`}
                   suppressContentEditableWarning={true}
                 />
+
+                {/* Quiet inline starter actions shown ONLY when empty on mobile */}
+                {!text.trim() && !isGenerating && (
+                  <div className="flex lg:hidden items-center gap-2 px-4 pb-3 pt-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsDocumentScannerOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-medium bg-[var(--studio-well)] border border-[var(--studio-rule)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] active:scale-[0.98] transition-all"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-text)]" />
+                      <span>Import file</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateEditorText(DEFAULT_TEXT, true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-medium bg-[var(--studio-well)] border border-[var(--studio-rule)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] active:scale-[0.98] transition-all"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--studio-brass)]" />
+                      <span>Try sample</span>
+                    </button>
+                  </div>
+                )}
 
                 {isTagView && emotionTagCount > 0 && (
                   <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
@@ -2387,17 +2403,21 @@ export default function App() {
                 )}
               </div>
 
-              {/* Footer stats bar */}
+              {/* Footer stats bar — single source of truth for word/duration/char counts */}
               <div className="px-3 sm:px-4 py-1.5 border-t border-[var(--studio-rule)] bg-[var(--studio-well)]/45 flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--studio-ink-muted)] tabular-nums shrink-0 min-w-0">
                 <div className="flex items-center gap-x-1.5 sm:gap-x-2 min-w-0 truncate">
-                  <span className="truncate">{wordCount.toLocaleString()} words</span>
+                  <span className="sm:hidden shrink-0">{wordCount.toLocaleString()}w</span>
+                  <span className="hidden sm:inline shrink-0">{wordCount.toLocaleString()} words</span>
                   <span aria-hidden="true">·</span>
                   <span className="shrink-0">{estDurationLabel}</span>
                   {emotionTagCount > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-[var(--studio-accent-text)] font-semibold shrink-0">
-                        {emotionTagCount} {emotionTagCount === 1 ? 'cue' : 'cues'}
+                        <span className="sm:hidden">{emotionTagCount}c</span>
+                        <span className="hidden sm:inline">
+                          {emotionTagCount} {emotionTagCount === 1 ? 'cue' : 'cues'}
+                        </span>
                       </span>
                     </>
                   )}
@@ -2410,9 +2430,37 @@ export default function App() {
                     </>
                   )}
                 </div>
-                <span className={`shrink-0 ${charCount > MAX_CHARS * 0.9 ? 'text-[var(--studio-tally)] font-semibold' : ''}`}>
-                  {charCount.toLocaleString()} / {MAX_CHARS.toLocaleString()}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className={charCount > MAX_CHARS * 0.9 ? 'text-[var(--studio-tally)] font-semibold' : ''}>
+                    {charCount.toLocaleString()}
+                    <span className="hidden sm:inline"> / {MAX_CHARS.toLocaleString()}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsDocumentScannerOpen(true)}
+                    disabled={isGenerating}
+                    aria-label="Import document or image"
+                    title="Import file or scan image"
+                    className="lg:hidden inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[var(--studio-rule)] bg-[var(--studio-btn)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-accent-text)] active:scale-95 disabled:opacity-40"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
+                  {text.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUndoDraft(text);
+                        updateEditorText('', false);
+                      }}
+                      disabled={isGenerating}
+                      aria-label="Clear script text"
+                      title="Clear script text"
+                      className="lg:hidden inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[var(--studio-rule)] bg-[var(--studio-btn)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-tally)] active:scale-95 disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {error && (
@@ -2784,8 +2832,40 @@ export default function App() {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="p-2 divide-y divide-[var(--studio-rule-soft)]">
+              <div className="p-2 divide-y divide-[var(--studio-rule-soft)] max-h-[65dvh] overflow-y-auto custom-scrollbar">
                 {[
+                  {
+                    icon: Upload,
+                    label: 'Import File / Scan',
+                    desc: 'PDF, DOCX, TXT, MD, or photo OCR',
+                    onClick: () => {
+                      setMobileTab('script');
+                      setIsDocumentScannerOpen(true);
+                    },
+                  },
+                  {
+                    icon: Sparkles,
+                    label: 'Load Sample Script',
+                    desc: 'Try a ready-made starter script',
+                    onClick: () => {
+                      setMobileTab('script');
+                      updateEditorText(DEFAULT_TEXT, true);
+                    },
+                  },
+                  ...(text.trim().length > 0
+                    ? [
+                        {
+                          icon: Trash2,
+                          label: 'Clear Script',
+                          desc: 'Erase current draft (with Undo)',
+                          onClick: () => {
+                            setUndoDraft(text);
+                            updateEditorText('', false);
+                            setMobileTab('script');
+                          },
+                        },
+                      ]
+                    : []),
                   {
                     icon: Cpu,
                     label: 'AI Models',
