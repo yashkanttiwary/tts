@@ -306,3 +306,26 @@ test('evaluateScriptPreservation catches collapsed line breaks and dropped blank
   assert.match(flexPrompt, /voTtsLines/);
 });
 
+test('compileEmotionScriptToTtsInput caps per-block speech_metadata.style and avoids repeating long base styles verbatim', () => {
+  const longStyle =
+    'Warm cinematic Indian documentary narrator with measured pacing, crisp Hindi-English articulation, grounded chest resonance, gentle curiosity during exposition, and authentic emotional weight throughout every beat. '.repeat(
+      12
+    );
+  const script =
+    '[excited] First beat opens bright. [whisper] Second beat drops close. [urgent] Third beat pushes forward. [calm] Fourth beat lands gently.';
+
+  const compiled = compileEmotionScriptToTtsInput(script, longStyle);
+  assert.equal(compiled.inputBlocks.length, 4);
+
+  for (const block of compiled.inputBlocks) {
+    const style = block.annotations?.[0]?.style || '';
+    assert.ok(style.length > 0);
+    assert.ok(style.length <= 1600, `Expected style <= 1600 chars, got ${style.length}`);
+  }
+
+  const firstStyle = compiled.inputBlocks[0].annotations?.[0]?.style || '';
+  const secondStyle = compiled.inputBlocks[1].annotations?.[0]?.style || '';
+  assert.match(firstStyle, /Overall persona context/);
+  assert.match(secondStyle, /Persona context:/);
+  assert.ok(secondStyle.length < firstStyle.length);
+});

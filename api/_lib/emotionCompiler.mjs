@@ -440,6 +440,9 @@ export const compileEmotionScriptToTtsInput = (
     return { inputBlocks: [], tagCount: 0, strippedText: '' };
   }
 
+  const MAX_BLOCK_STYLE_CHARS = 1600;
+  let emittedBaseStyleFull = false;
+
   const buildCombinedStyle = (cues, extraNotes = []) => {
     const parts = [];
     if (cues && cues.length > 0) {
@@ -447,15 +450,24 @@ export const compileEmotionScriptToTtsInput = (
       const expanded = cues.map((cue) => STYLE_PROSODY_MAP.get(cue) || inferPitchProsody(cue));
       parts.push(expanded.join(' '));
       if (baseStyle) {
-        parts.push(`Overall persona context (let the emotion & pitch cues above take priority): ${baseStyle}`);
+        if (!emittedBaseStyleFull || baseStyle.length <= 280) {
+          parts.push(`Overall persona context (let the emotion & pitch cues above take priority): ${baseStyle}`);
+          emittedBaseStyleFull = true;
+        } else {
+          const compactBase = `${baseStyle.slice(0, 260).replace(/\s+\S*$/, '')}…`;
+          parts.push(`Persona context: ${compactBase}`);
+        }
       }
     } else if (baseStyle) {
       parts.push(baseStyle);
+      emittedBaseStyleFull = true;
     }
     if (extraNotes.length > 0) {
       parts.push(extraNotes.join(' '));
     }
-    return parts.join(' ').trim();
+    const joined = parts.join(' ').trim();
+    if (joined.length <= MAX_BLOCK_STYLE_CHARS) return joined;
+    return joined.slice(0, MAX_BLOCK_STYLE_CHARS).replace(/\s+\S*$/, '').trim();
   };
 
   const tagMatches = raw.match(BRACKET_TAG_RE);
