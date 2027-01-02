@@ -65,6 +65,7 @@ import StylePresets, { SaveUserPromptInput } from './components/StylePresets';
 import DesktopStyleModal from './components/DesktopStyleModal';
 import EmotionToolbar, { CustomEmotionTag } from './components/EmotionToolbar';
 import EmotionTagViewer from './components/EmotionTagViewer';
+import FormattedScriptEditor, { FormattedScriptEditorHandle } from './components/FormattedScriptEditor';
 import ScriptOptimizerPanel from './components/ScriptOptimizerPanel';
 import LanguageSelector from './components/LanguageSelector';
 import ApiKeyModal from './components/ApiKeyModal';
@@ -457,7 +458,7 @@ export default function App() {
     }
     return [];
   });
-  const savedSelectionRef = useRef<Range | null>(null);
+  const savedSelectionRef = useRef<{ start: number; end: number } | null>(null);
 
   // History State
   const [scriptHistory, setScriptHistory] = useState<ScriptHistoryItem[]>(() => {
@@ -519,7 +520,7 @@ export default function App() {
   // Refs
   const audioRef = useRef<HTMLAudioElement>(null);
   const silentAudioRef = useRef<HTMLAudioElement>(null);
-  const editorRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<FormattedScriptEditorHandle>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const activeAudioSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextAudioStartTimeRef = useRef<number>(0);
@@ -725,13 +726,6 @@ export default function App() {
     };
   }, [stopLiveMonitorAudio]);
 
-  // Sync editor content on initial mount
-  useEffect(() => {
-    if (editorRef.current && normalizeLineBreaks(editorRef.current.innerText) !== normalizeLineBreaks(text)) {
-      editorRef.current.innerText = normalizeLineBreaks(text);
-    }
-  }, []);
-
   // Keep Web Audio alive across background tab / lock screen transitions during generation
   useEffect(() => {
     const handleVisibility = () => {
@@ -761,9 +755,6 @@ export default function App() {
       if (normalized.length > MAX_CHARS) {
         setError(`Script trimmed to the maximum ${MAX_CHARS.toLocaleString()} characters.`);
       }
-      if (editorRef.current && normalizeLineBreaks(editorRef.current.innerText) !== clamped) {
-        editorRef.current.innerText = clamped;
-      }
       setText(clamped);
       if (!preserveOptimization) {
         setOptimizationResult(null);
@@ -780,23 +771,14 @@ export default function App() {
   );
 
   const getEditorText = useCallback((): string => {
-    // When EmotionTagViewer is active, editorRef is display:none and innerText collapses <br> line breaks.
-    if (isTagView && countEmotionTags(text) > 0) {
-      return normalizeLineBreaks(text);
-    }
-    if (editorRef.current) {
-      return normalizeLineBreaks(editorRef.current.innerText);
-    }
     return normalizeLineBreaks(text);
-  }, [isTagView, text]);
+  }, [text]);
 
-  const handleInput = () => {
-    if (editorRef.current) {
-      const raw = normalizeLineBreaks(editorRef.current.innerText);
+  const handleEditorChange = useCallback(
+    (rawValue: string) => {
+      const raw = normalizeLineBreaks(rawValue);
       if (raw.length > MAX_CHARS) {
-        const sliced = raw.slice(0, MAX_CHARS);
-        editorRef.current.innerText = sliced;
-        setText(sliced);
+        setText(raw.slice(0, MAX_CHARS));
         setError(`Maximum script length is ${MAX_CHARS.toLocaleString()} characters.`);
       } else {
         setText(raw);
@@ -808,39 +790,9 @@ export default function App() {
         setDetectedSpeakers([]);
         setSpeakersStaleNotice(true);
       }
-    }
-  };
-
-  // Safe plain-text paste sanitization so external HTML never injects hidden nodes while preserving exact line breaks
-  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const plain = normalizeLineBreaks(e.clipboardData.getData('text/plain'));
-    if (!plain) return;
-
-    const currentLen = editorRef.current ? normalizeLineBreaks(editorRef.current.innerText).length : 0;
-    const allowed = MAX_CHARS - currentLen;
-    if (allowed <= 0) {
-      setError(`Maximum script length of ${MAX_CHARS.toLocaleString()} characters reached.`);
-      return;
-    }
-
-    const insertText = plain.length > allowed ? plain.slice(0, allowed) : plain;
-    const selection = window.getSelection();
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      range.deleteContents();
-      const textNode = document.createTextNode(insertText);
-      range.insertNode(textNode);
-      range.setStartAfter(textNode);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    } else if (editorRef.current) {
-      editorRef.current.innerText = `${normalizeLineBreaks(editorRef.current.innerText)}${insertText}`;
-    }
-
-    handleInput();
-  };
+    },
+    [detectedSpeakers.length, optimizationResult]
+  );
 
   const handleDocumentExtract = (extractedText: string, mode: 'replace' | 'append') => {
     const trimmedCurrent = text.trim();
@@ -877,21 +829,15 @@ export default function App() {
 
   const activeCharacterLabel = activeCharacterPreset?.label || (instruction.trim() ? 'Custom Style' : 'Default Narrator');
 
-  const saveEditorSelection = useCallback(() => {
-    const el = editorRef.current;
-    const sel = window.getSelection();
-    if (!el || !sel || sel.rangeCount === 0) return;
-    const range = sel.getRangeAt(0);
-    if (el.contains(range.commonAncestorContainer)) {
-      savedSelectionRef.current = range.cloneRange();
-    }
+  const handleEditorSelectionChange = useCallback((start: number, end: number) => {
+    savedSelectionRef.current = { start, end };
   }, []);
 
   const handleInsertEmotionTag = useCallback(
     (formattedTag: string) => {
       if (!formattedTag) return;
 
-      // If user is currently in Tag Preview mode, append cleanly at end and switch to Edit mode
+      // If user is currently in Tag Preview mode, append cleanly at end
       if (isTagView) {
         const cur = text;
         const spacer = cur.length > 0 && !/\s$/.test(cur) ? ' ' : '';
@@ -899,40 +845,26 @@ export default function App() {
         return;
       }
 
-      const el = editorRef.current;
-      if (!el) {
-        updateEditorText(`${text}${text.length > 0 && !/\s$/.test(text) ? ' ' : ''}${formattedTag} `, false);
-        return;
-      }
+      const handle = editorRef.current;
+      const sel =
+        savedSelectionRef.current ??
+        handle?.getSelection() ?? { start: text.length, end: text.length };
+      const start = Math.max(0, Math.min(sel.start, text.length));
+      const end = Math.max(start, Math.min(sel.end, text.length));
 
-      el.focus();
-      const sel = window.getSelection();
-      let range: Range | null = null;
-      if (savedSelectionRef.current && el.contains(savedSelectionRef.current.commonAncestorContainer)) {
-        range = savedSelectionRef.current.cloneRange();
-      } else if (sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
-        range = sel.getRangeAt(0).cloneRange();
-      }
+      const before = text.slice(0, start);
+      const after = text.slice(end);
+      const needsLeadingSpace = before.length > 0 && !/\s$/.test(before);
+      const insertStr = `${needsLeadingSpace ? ' ' : ''}${formattedTag} `;
+      const nextText = `${before}${insertStr}${after}`;
+      const nextCaret = before.length + insertStr.length;
 
-      if (range && sel) {
-        range.deleteContents();
-        const beforeNode = range.startContainer.textContent?.slice(0, range.startOffset) || '';
-        const needsLeadingSpace = beforeNode.length > 0 && !/\s$/.test(beforeNode);
-        const insertStr = `${needsLeadingSpace ? ' ' : ''}${formattedTag} `;
-        const textNode = document.createTextNode(insertStr);
-        range.insertNode(textNode);
-        range.setStartAfter(textNode);
-        range.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(range);
-        savedSelectionRef.current = range.cloneRange();
-      } else {
-        const cur = el.innerText;
-        const spacer = cur.length > 0 && !/\s$/.test(cur) ? ' ' : '';
-        el.innerText = `${cur}${spacer}${formattedTag} `;
-      }
+      updateEditorText(nextText, false);
+      savedSelectionRef.current = { start: nextCaret, end: nextCaret };
 
-      handleInput();
+      requestAnimationFrame(() => {
+        editorRef.current?.setSelection(nextCaret, nextCaret);
+      });
     },
     [isTagView, text, updateEditorText]
   );
@@ -2368,20 +2300,16 @@ export default function App() {
                     isTagView && emotionTagCount > 0 ? 'hidden' : ''
                   }`}
                 >
-                  <div
+                  <FormattedScriptEditor
                     ref={editorRef}
-                    role="textbox"
-                    aria-multiline="true"
-                    aria-label="Script text editor"
-                    contentEditable={!isGenerating}
-                    onInput={handleInput}
-                    onPaste={handlePaste}
-                    onBlur={saveEditorSelection}
-                    onKeyUp={saveEditorSelection}
-                    onMouseUp={saveEditorSelection}
-                    data-placeholder="Write or paste your script here..."
-                    className="rich-text-editor min-h-full w-full max-w-[820px] mx-auto px-4 py-4 sm:px-8 sm:py-6 lg:px-10 lg:py-8 text-[15px] sm:text-[16px] leading-[1.75] sm:leading-[1.85] text-[var(--studio-ink)] focus:outline-none"
-                    suppressContentEditableWarning={true}
+                    value={text}
+                    onChange={handleEditorChange}
+                    onPasteOverflow={setError}
+                    onSelectionChange={handleEditorSelectionChange}
+                    disabled={isGenerating}
+                    maxLength={MAX_CHARS}
+                    placeholder="Write or paste your script here..."
+                    ariaLabel="Script text editor"
                   />
                 </div>
 
@@ -2409,7 +2337,7 @@ export default function App() {
 
                 {isTagView && emotionTagCount > 0 && (
                   <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-                    <div className="max-w-[820px] mx-auto w-full lg:px-6 lg:py-4">
+                    <div className="max-w-[820px] mx-auto w-full">
                       <EmotionTagViewer
                         text={text}
                         onRemoveTagAt={handleRemoveTagAt}

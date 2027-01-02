@@ -103,7 +103,7 @@ const EmotionTagViewer: React.FC<EmotionTagViewerProps> = ({
 
   return (
     <div
-      className="w-full min-h-full px-4 py-3.5 sm:px-6 sm:py-5 text-[15px] sm:text-base leading-[1.85] text-[var(--studio-ink)] whitespace-pre-wrap break-words cursor-text"
+      className="w-full min-h-full px-4 py-4 sm:px-8 sm:py-6 lg:px-10 lg:py-8 text-[15px] sm:text-[16px] leading-[1.75] sm:leading-[1.85] text-[var(--studio-ink)] whitespace-pre-wrap break-words cursor-text"
       onClick={onSwitchToEdit}
       aria-label="Emotion tag preview"
     >
